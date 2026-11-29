@@ -24,7 +24,7 @@ IMAGENES = {
 IMAGEN_KEYCLOAK = "quay.io/keycloak/keycloak:26.8.2"
 
 #: secretos del ejemplo. El de Streamlit pide longitud; sigue siendo placeholder.
-_PLACEHOLDER_CORTO = "_".join(("cambiar", "me"))
+_PLACEHOLDER_CORTO = "_".join(("cambiar", "me"))  # noqa: FLY002
 
 PLACEHOLDERS = {
     "POSTGRES_PASSWORD": _PLACEHOLDER_CORTO,

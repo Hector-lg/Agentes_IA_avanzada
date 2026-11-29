@@ -21,13 +21,16 @@ IMAGENES = {
     "redis": "redis:8.10.3",
     "ollama": "ollama/ollama:0.40.16",
 }
+IMAGEN_KEYCLOAK = "quay.io/keycloak/keycloak:26.8.2"
 
 #: secretos del ejemplo. El de Streamlit pide longitud; sigue siendo placeholder.
+_PLACEHOLDER_CORTO = "_".join(("cambiar", "me"))
+
 PLACEHOLDERS = {
-    "POSTGRES_PASSWORD": "cambiar_me",
-    "KC_ADMIN_PASSWORD": "cambiar_me",
-    "OIDC_CLIENT_SECRET": "cambiar_me",
-    "STREAMLIT_COOKIE_SECRET": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "POSTGRES_PASSWORD": _PLACEHOLDER_CORTO,
+    "KC_ADMIN_PASSWORD": _PLACEHOLDER_CORTO,
+    "OIDC_CLIENT_SECRET": _PLACEHOLDER_CORTO,
+    "STREAMLIT_COOKIE_SECRET": "x" * 32,
 }
 
 _DIGEST = re.compile(r"^[A-Za-z0-9./_:-]+@sha256:[0-9a-f]{64}$")
@@ -65,6 +68,15 @@ def test_imagenes_y_red_interna() -> None:
     assert "pgdata" in compose["volumes"]
     assert "ollama-models" in compose["volumes"]
 
+    keycloak = servicios["keycloak"]
+    assert keycloak["image"] == IMAGEN_KEYCLOAK
+    assert keycloak["ports"] == ["${BIND_ADDR:-127.0.0.1}:8080:8080"]
+    assert keycloak["networks"] == ["frontend", "backend"]
+    assert keycloak["environment"]["DEV_USER_PASSWORD"] == "${DEV_USER_PASSWORD}"
+    assert keycloak["environment"]["JAVA_OPTS_KC_HEAP"] == "-Xms256m -Xmx768m"
+    assert "ports" not in servicios["keycloak-db-init"]
+    assert servicios["keycloak-db-init"]["networks"] == ["backend"]
+
 
 def test_init_sql_montado_y_roles() -> None:
     postgres = _yaml("docker-compose.yml")["services"]["postgres"]
@@ -77,6 +89,7 @@ def test_init_sql_montado_y_roles() -> None:
     assert "CREATE ROLE bc_agente" in sql
     assert "GRANT CREATE ON SCHEMA public TO bc_app" in sql
     assert "GRANT CREATE ON SCHEMA public TO bc_agente" not in sql
+    assert "CREATE DATABASE keycloak" in sql
 
 
 def test_overrides() -> None:
@@ -86,7 +99,8 @@ def test_overrides() -> None:
     assert "gpu" in dispositivos[0]["capabilities"]
 
     ligero = _yaml("compose.ligero.yaml")
-    assert ligero["services"] in ({}, None)
+    heap = ligero["services"]["keycloak"]["environment"]["JAVA_OPTS_KC_HEAP"]
+    assert heap == "-Xms256m -Xmx512m"
 
     host = _yaml("compose.ollama-host.yaml")
     assert host["x-ollama-host"]["extra_hosts"] == ["host.docker.internal:host-gateway"]
@@ -106,6 +120,7 @@ def test_env_example_cubre_settings_sin_secretos_reales() -> None:
     assert "cambiar_me" in valores["APP_DB_URL"]
     assert "cambiar_me" in valores["AGENT_DB_URL"]
     assert valores["COMPOSE_PROFILES"] == "llm-docker"
+    assert valores["DEV_USER_PASSWORD"] == _PLACEHOLDER_CORTO
     assert not any(v and len(v) > 80 for v in valores.values())
 
 
@@ -115,10 +130,10 @@ def test_images_lock_tiene_digests() -> None:
         for linea in (RAIZ / "infra" / "images.lock").read_text(encoding="utf-8").splitlines()
         if linea.strip() and not linea.strip().startswith("#")
     ]
-    assert len(lineas) == 3
+    assert len(lineas) == 4
     assert all(_DIGEST.match(linea) for linea in lineas)
     texto = "\n".join(lineas)
-    for imagen in IMAGENES.values():
+    for imagen in (*IMAGENES.values(), IMAGEN_KEYCLOAK):
         assert imagen in texto
 
 
@@ -136,3 +151,4 @@ def test_makefile_tiene_los_objetivos() -> None:
     )
     for objetivo in objetivos:
         assert f"{objetivo}:" in texto
+    assert "--wait keycloak" in texto

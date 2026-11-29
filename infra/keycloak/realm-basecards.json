@@ -1,0 +1,385 @@
+{
+  "id": "basecards",
+  "realm": "basecards",
+  "displayName": "Base Cards",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "roles": {
+    "realm": [
+      {
+        "name": "analista",
+        "description": "Cargar cortes, ver dashboards, conversar con agentes y pedir presentaciones",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "dueno_datos",
+        "description": "Lo del analista, mas atender tickets de su dominio",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "lider_riesgo",
+        "description": "Escalamientos, confirmar no apto y aprobar skills nuevas",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "admin",
+        "description": "Configuracion, usuarios, umbrales y modelos; no aprueba contenido de negocio",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "auditor",
+        "description": "Solo lectura de la bitacora y de los artefactos",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "svc-agente-soporte",
+        "description": "Cuenta de servicio del agente de soporte",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "svc-agente-presentaciones",
+        "description": "Cuenta de servicio del agente de presentaciones",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "svc-agente-copiloto",
+        "description": "Cuenta de servicio del agente copiloto",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "svc-agente-tarea",
+        "description": "Cuenta de servicio del agente de tarea",
+        "composite": false,
+        "clientRole": false
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "basecards-portal",
+      "name": "Portal Base Cards",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${OIDC_CLIENT_SECRET}",
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "fullScopeAllowed": true,
+      "redirectUris": [
+        "${OIDC_REDIRECT_URI}"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "protocolMappers": [
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "area",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "area",
+            "claim.name": "area",
+            "jsonType.label": "String",
+            "multivalued": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "analista1",
+      "enabled": true,
+      "email": "analista1@localhost",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEV_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "analista"
+      ],
+      "attributes": {
+        "area": [
+          "data-science-cards"
+        ]
+      },
+      "firstName": "Analista",
+      "lastName": "Uno",
+      "requiredActions": []
+    },
+    {
+      "username": "analista2",
+      "enabled": true,
+      "email": "analista2@localhost",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEV_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "analista"
+      ],
+      "attributes": {
+        "area": [
+          "data-science-cards"
+        ]
+      },
+      "firstName": "Analista",
+      "lastName": "Dos",
+      "requiredActions": []
+    },
+    {
+      "username": "lider1",
+      "enabled": true,
+      "email": "lider1@localhost",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEV_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "lider_riesgo"
+      ],
+      "attributes": {
+        "area": [
+          "data-science-cards"
+        ]
+      },
+      "firstName": "Lider",
+      "lastName": "Uno",
+      "requiredActions": []
+    },
+    {
+      "username": "auditor1",
+      "enabled": true,
+      "email": "auditor1@localhost",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEV_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "auditor"
+      ],
+      "attributes": {
+        "area": [
+          "data-science-cards"
+        ]
+      },
+      "firstName": "Auditor",
+      "lastName": "Uno",
+      "requiredActions": []
+    },
+    {
+      "username": "admin1",
+      "enabled": true,
+      "email": "admin1@localhost",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEV_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "admin"
+      ],
+      "attributes": {
+        "area": [
+          "data-science-cards"
+        ]
+      },
+      "firstName": "Admin",
+      "lastName": "Uno",
+      "requiredActions": []
+    },
+    {
+      "username": "svc-agente-soporte",
+      "enabled": true,
+      "email": "svc-agente-soporte@localhost",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEV_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "svc-agente-soporte"
+      ],
+      "attributes": {
+        "area": [
+          "data-science-cards"
+        ]
+      },
+      "firstName": "Servicio",
+      "lastName": "Soporte",
+      "requiredActions": []
+    },
+    {
+      "username": "svc-agente-presentaciones",
+      "enabled": true,
+      "email": "svc-agente-presentaciones@localhost",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEV_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "svc-agente-presentaciones"
+      ],
+      "attributes": {
+        "area": [
+          "data-science-cards"
+        ]
+      },
+      "firstName": "Servicio",
+      "lastName": "Presentaciones",
+      "requiredActions": []
+    },
+    {
+      "username": "svc-agente-copiloto",
+      "enabled": true,
+      "email": "svc-agente-copiloto@localhost",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEV_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "svc-agente-copiloto"
+      ],
+      "attributes": {
+        "area": [
+          "data-science-cards"
+        ]
+      },
+      "firstName": "Servicio",
+      "lastName": "Copiloto",
+      "requiredActions": []
+    },
+    {
+      "username": "svc-agente-tarea",
+      "enabled": true,
+      "email": "svc-agente-tarea@localhost",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEV_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "svc-agente-tarea"
+      ],
+      "attributes": {
+        "area": [
+          "data-science-cards"
+        ]
+      },
+      "firstName": "Servicio",
+      "lastName": "Tarea",
+      "requiredActions": []
+    }
+  ],
+  "requiredActions": [
+    {
+      "alias": "CONFIGURE_TOTP",
+      "name": "Configure OTP",
+      "providerId": "CONFIGURE_TOTP",
+      "enabled": false,
+      "defaultAction": false,
+      "priority": 10
+    },
+    {
+      "alias": "UPDATE_PASSWORD",
+      "name": "Update Password",
+      "providerId": "UPDATE_PASSWORD",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 30
+    },
+    {
+      "alias": "UPDATE_PROFILE",
+      "name": "Update Profile",
+      "providerId": "UPDATE_PROFILE",
+      "enabled": false,
+      "defaultAction": false,
+      "priority": 40
+    },
+    {
+      "alias": "VERIFY_EMAIL",
+      "name": "Verify Email",
+      "providerId": "VERIFY_EMAIL",
+      "enabled": false,
+      "defaultAction": false,
+      "priority": 50
+    },
+    {
+      "alias": "VERIFY_PROFILE",
+      "name": "Verify Profile",
+      "providerId": "VERIFY_PROFILE",
+      "enabled": false,
+      "defaultAction": false,
+      "priority": 90
+    }
+  ]
+}

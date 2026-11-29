@@ -36,6 +36,13 @@ pyyaml==6.0.3
 httpx==0.28.1
 structlog==26.1.0
 
+# ===== API =====
+fastapi==0.162.7
+uvicorn[standard]==0.54.0
+pyjwt[crypto]==2.15.1
+sse-starlette==3.7.0
+redis==8.1.0
+
 # ===== Desarrollo =====
 pytest==9.2.0
 ruff==0.17.5

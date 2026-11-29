@@ -1,0 +1,86 @@
+"""Aplicación FastAPI: identidad, salud y rutas de agentes.
+
+``crear_app`` arma el proceso. En el arranque corre ``verificar_contexto``
+(RP-09). Si falla, o si no hay red con el LLM, la app igual queda arriba:
+``/health`` responde y las rutas de agentes devuelven 503.
+
+``POST /score-cohorte`` no se registra. ``montar_score_cohorte`` es el punto
+donde el Integrante 1 enganchará su router.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from typing import Any
+
+import httpx
+from fastapi import FastAPI
+
+from basecards.api.rutas_aprobaciones import router as router_aprobaciones
+from basecards.api.rutas_copiloto import invocar_copiloto
+from basecards.api.rutas_copiloto import router as router_copiloto
+from basecards.api.rutas_salud import SONDAS, Sonda
+from basecards.api.rutas_salud import router as router_salud
+from basecards.plataforma.config import Settings, obtener_settings
+from basecards.plataforma.llm import LLMError, verificar_contexto
+
+#: El cliente propio de ``verificar_contexto`` espera 120 s. Aquí la conexión
+#: corta pronto si el host no está, y la lectura deja margen para cargar el modelo.
+_TIMEOUT_VENTANA = httpx.Timeout(30.0, connect=2.0)
+
+Invocar = Callable[[str, dict[str, Any]], dict[str, Any]]
+Verificar = Callable[..., int]
+
+
+def montar_score_cohorte(aplicacion: FastAPI) -> None:
+    """Punto de montaje de ``POST /score-cohorte``. Hoy no registra rutas."""
+    del aplicacion
+
+
+@asynccontextmanager
+async def _lifespan(aplicacion: FastAPI):
+    verificar: Verificar = aplicacion.state.verificar
+    settings: Settings = aplicacion.state.settings
+    try:
+        with httpx.Client(timeout=_TIMEOUT_VENTANA) as cliente:
+            verificar(settings, cliente=cliente)
+    except LLMError as exc:
+        aplicacion.state.agentes_disponibles = False
+        aplicacion.state.motivo_agentes = str(exc)
+    except Exception as exc:  # noqa: BLE001 - el proceso sigue y los agentes responden 503
+        aplicacion.state.agentes_disponibles = False
+        aplicacion.state.motivo_agentes = (
+            f"No se pudo verificar la ventana de contexto del LLM: {exc}"
+        )
+    else:
+        aplicacion.state.agentes_disponibles = True
+        aplicacion.state.motivo_agentes = ""
+    yield
+
+
+def crear_app(
+    settings: Settings | None = None,
+    *,
+    verificar: Verificar | None = None,
+    sondas: dict[str, Sonda] | None = None,
+    invocar: Invocar | None = None,
+    clave_jwt: Any | None = None,
+) -> FastAPI:
+    """Construye la API. ``clave_jwt`` solo la usan las pruebas, en lugar del JWKS."""
+    aplicacion = FastAPI(title="Base Cards", lifespan=_lifespan)
+    aplicacion.state.settings = settings or obtener_settings()
+    aplicacion.state.verificar = verificar or verificar_contexto
+    aplicacion.state.sondas = dict(sondas or SONDAS)
+    aplicacion.state.invocar = invocar or invocar_copiloto
+    aplicacion.state.clave_jwt = clave_jwt
+    aplicacion.state.agentes_disponibles = False
+    aplicacion.state.motivo_agentes = "La verificación de contexto todavía no corrió."
+    aplicacion.include_router(router_salud)
+    aplicacion.include_router(router_copiloto)
+    aplicacion.include_router(router_aprobaciones)
+    montar_score_cohorte(aplicacion)
+    return aplicacion
+
+
+app = crear_app()

@@ -1,5 +1,5 @@
-# Infraestructura de desarrollo (issues 05 y 06).
-# Postgres, Redis, Ollama y Keycloak. API, workers y Streamlit llegan después.
+# Infraestructura de desarrollo (issues 05, 06 y 08).
+# Postgres, Redis, Ollama, Keycloak y la API. Workers y Streamlit llegan después.
 # Ollama no tiene autenticación: el servicio no publica puertos; solo la red backend.
 # Keycloak sí publica 8080: el login del navegador redirige a ese puerto.
 
@@ -126,3 +126,21 @@ services:
       timeout: 5s
       retries: 30
       start_period: 90s
+
+  api:
+    build: .
+    image: bc/api:0.1.0
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      OIDC_JWKS_URL: http://keycloak:8080/realms/basecards/protocol/openid-connect/certs
+    ports: ["${BIND_ADDR:-127.0.0.1}:8000:8000"]
+    networks: [frontend, backend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy

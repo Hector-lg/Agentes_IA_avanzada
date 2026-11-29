@@ -1,0 +1,12 @@
+# Ollama nativo en el host (Windows con 16 GB o macOS).
+# Dejar COMPOSE_PROFILES vacío para no levantar el servicio ollama.
+# En .env: OLLAMA_BASE_URL=http://host.docker.internal:11434
+#
+# La red backend es interna y no llega al host. Cuando existan api y
+# agent-worker, se les aplica esta ancla.
+
+x-ollama-host: &ollama-host
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+
+services: {}

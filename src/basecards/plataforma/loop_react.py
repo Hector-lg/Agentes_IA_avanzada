@@ -31,6 +31,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 
 from basecards.plataforma.config import Settings, obtener_settings
+from basecards.plataforma.contexto import RunContext, thread_id
 from basecards.plataforma.estado import EstadoReAct, ResultadoValidacion
 from basecards.plataforma.guardrails import (
     AVISO_ERROR_HERRAMIENTA,
@@ -71,23 +72,41 @@ def config_loop(
     roles: tuple[str, ...] | list[str] | None = None,
     area: str | None = None,
     session_id: str | None = None,
+    contexto: RunContext | None = None,
 ) -> dict[str, Any]:
     """Config de ejecución: concurrencia del LLM e identidad fuera de los argumentos.
 
     ``max_concurrency`` sale de ``LLM_MAX_CONCURRENCY``. ``recursion_limit``
     deja margen para las vueltas de herramientas, el resumen y los reintentos
     de validación. La identidad solo entra en ``configurable``.
+
+    Si llega un ``RunContext``, ese modelo es la identidad: llena las claves
+    planas y además ``contexto``, ``thread_id``, ``run_id``, ``agente`` y
+    ``actuando_por``. Sin él, el dict queda como hasta ahora.
     """
     settings = settings or obtener_settings()
-    configurable: dict[str, Any] = {}
-    if user_id is not None:
-        configurable["user_id"] = user_id
-    if roles is not None:
-        configurable["roles"] = list(roles)
-    if area is not None:
-        configurable["area"] = area
-    if session_id is not None:
-        configurable["session_id"] = session_id
+    if contexto is not None:
+        configurable = {
+            "user_id": contexto.user_id,
+            "roles": list(contexto.roles),
+            "area": contexto.area,
+            "session_id": str(contexto.session_id),
+            "contexto": contexto.model_dump(mode="json"),
+            "thread_id": thread_id(contexto.user_id, contexto.session_id, contexto.agente),
+            "run_id": str(contexto.run_id),
+            "agente": contexto.agente,
+            "actuando_por": contexto.actuando_por,
+        }
+    else:
+        configurable = {}
+        if user_id is not None:
+            configurable["user_id"] = user_id
+        if roles is not None:
+            configurable["roles"] = list(roles)
+        if area is not None:
+            configurable["area"] = area
+        if session_id is not None:
+            configurable["session_id"] = session_id
     concurrencia = settings.llm_max_concurrency
     return {
         "max_concurrency": 1 if concurrencia is None else concurrencia,

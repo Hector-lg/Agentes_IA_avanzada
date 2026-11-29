@@ -1,6 +1,7 @@
-# Infraestructura mínima de desarrollo (issue 05).
-# Postgres, Redis y Ollama. Keycloak, API, workers y Streamlit llegan después.
+# Infraestructura de desarrollo (issues 05 y 06).
+# Postgres, Redis, Ollama y Keycloak. API, workers y Streamlit llegan después.
 # Ollama no tiene autenticación: el servicio no publica puertos; solo la red backend.
+# Keycloak sí publica 8080: el login del navegador redirige a ese puerto.
 
 name: basecards
 
@@ -71,3 +72,57 @@ services:
     volumes:
       - ollama-models:/root/.ollama
     networks: [egress]
+
+  keycloak-db-init:
+    image: pgvector/pgvector:0.8.7-pg17-trixie
+    restart: "no"
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGUSER: ${POSTGRES_USER:-bc_admin}
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        psql -h postgres -d postgres -v ON_ERROR_STOP=1 -tAc "SELECT 1 FROM pg_database WHERE datname = 'keycloak'" | grep -q 1 || psql -h postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE keycloak"
+    networks: [backend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    restart: unless-stopped
+    entrypoint: ["/bin/bash", "/opt/keycloak/import-realm.sh"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: ${POSTGRES_USER:-bc_admin}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      KC_HOSTNAME: ${KC_PUBLIC_URL:-http://localhost:8080}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: "-Xms256m -Xmx768m"
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+      OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-http://localhost:8501/oauth2callback}
+      DEV_USER_PASSWORD: ${DEV_USER_PASSWORD}
+    volumes:
+      - ./infra/keycloak/realm-basecards.json:/opt/keycloak/import-src/realm-basecards.json:ro
+      - ./infra/keycloak/import-realm.sh:/opt/keycloak/import-realm.sh:ro
+    ports: ["${BIND_ADDR:-127.0.0.1}:8080:8080"]
+    networks: [frontend, backend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak-db-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && grep -q '200' <&3",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 90s

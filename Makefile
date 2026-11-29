@@ -32,9 +32,12 @@ down:
 logs:
 	$(COMPOSE) logs -f
 
-# Stub. Alembic, realm, RAG y entrenamiento llegan en issues posteriores.
+# docker compose -f docker-compose.yml up -d --wait keycloak
+# Alembic, RAG y entrenamiento llegan en los issues 07 y 15.
 init:
-	@echo "init: stub. Migraciones, realm, RAG y entrenamiento llegan en issues 06, 07 y 15."
+	$(COMPOSE) up -d --wait keycloak
+	@echo "init: realm basecards importado al arrancar keycloak."
+	@echo "init: Alembic, RAG y entrenamiento llegan en los issues 07 y 15."
 
 # Stub. La verificación del Manual sección 4.13.7 llega en el issue 15.
 smoke:

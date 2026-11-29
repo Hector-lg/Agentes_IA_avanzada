@@ -3,7 +3,8 @@
 -- La contraseña de ejemplo coincide con .env.example (APP_DB_URL / AGENT_DB_URL).
 -- No es la del superusuario bc_admin (POSTGRES_PASSWORD).
 -- Los GRANT de checkpoints y store llegan en el issue 07.
--- La base de Keycloak llega en el issue 06.
+-- La base `keycloak` (issue 06). En un volumen ya inicializado este script
+-- no vuelve a correr: el one-shot keycloak-db-init la crea si falta.
 
 CREATE EXTENSION IF NOT EXISTS vector;
 
@@ -21,3 +22,6 @@ $$;
 GRANT CONNECT ON DATABASE basecards TO bc_app, bc_agente;
 GRANT USAGE ON SCHEMA public TO bc_app, bc_agente;
 GRANT CREATE ON SCHEMA public TO bc_app;
+
+SELECT 'CREATE DATABASE keycloak'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'keycloak')\gexec

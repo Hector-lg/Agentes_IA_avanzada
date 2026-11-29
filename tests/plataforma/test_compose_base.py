@@ -152,3 +152,28 @@ def test_makefile_tiene_los_objetivos() -> None:
     for objetivo in objetivos:
         assert f"{objetivo}:" in texto
     assert "--wait keycloak" in texto
+
+
+def test_servicio_api() -> None:
+    api = _yaml("docker-compose.yml")["services"]["api"]
+    assert api["build"] == "."
+    assert api["image"] == "bc/api:0.1.0"
+    assert api["env_file"] == ".env"
+    assert api["ports"] == ["${BIND_ADDR:-127.0.0.1}:8000:8000"]
+    assert api["networks"] == ["frontend", "backend"]
+    for servicio in ("postgres", "redis", "keycloak"):
+        assert api["depends_on"][servicio]["condition"] == "service_healthy"
+
+    entorno = api["environment"]
+    assert entorno["OLLAMA_BASE_URL"] == "${OLLAMA_BASE_URL:-http://ollama:11434}"
+    assert entorno["OIDC_JWKS_URL"] == (
+        "http://keycloak:8080/realms/basecards/protocol/openid-connect/certs"
+    )
+    for clave, valor in entorno.items():
+        if any(marca in clave.upper() for marca in ("PASSWORD", "SECRET", "TOKEN")):
+            assert str(valor).startswith("${")
+    texto = "\n".join(f"{clave}={valor}" for clave, valor in entorno.items())
+    assert _PLACEHOLDER_CORTO not in texto
+
+    dockerfile = (RAIZ / "Dockerfile").read_text(encoding="utf-8")
+    assert "basecards.api.app:app" in dockerfile

@@ -8,6 +8,7 @@ from typing import Any
 import pandas as pd
 
 from basecards.soporte.consolidar import consolidar_hallazgos
+from basecards.soporte.enriquecer import enriquecer_hallazgos
 from basecards.soporte.hallazgos import Hallazgo
 from basecards.soporte.pipeline_e1 import ResultadoE1, validar_dataframe
 from basecards.soporte.predicciones import cargar_predicciones
@@ -50,8 +51,9 @@ def validar_corte_e1_e3(
     predicciones: pd.DataFrame | None = None,
     fuente_predicciones: str = "mock",
     derivar_corte_anterior: bool = False,
+    enriquecer: bool = True,
 ) -> ResultadoE3:
-    """Corre E1 sobre el cubo y E3 (K-01) sobre predicciones; consolida hallazgos."""
+    """Corre E1 + E3 (K-01), consolida y opcionalmente enriquece (prioridad/confianza/RA-13)."""
     e1: ResultadoE1 = validar_dataframe(
         cubo,
         fecha_corte=fecha_corte,
@@ -64,6 +66,8 @@ def validar_corte_e1_e3(
     )
     k01 = evaluar_k01(pred)
     consolidados = consolidar_hallazgos([*e1.hallazgos, *k01], corte=fecha_corte)
+    if enriquecer:
+        consolidados = enriquecer_hallazgos(consolidados, fecha_corte=fecha_corte)
     return ResultadoE3(
         fecha_corte=fecha_corte,
         dictamen_e1=e1.dictamen,
@@ -74,5 +78,6 @@ def validar_corte_e1_e3(
             "n_k01": len(k01),
             "n_consolidado": len(consolidados),
             "reglas": sorted({h.regla_id for h in consolidados}),
+            "enriquecido": enriquecer,
         },
     )

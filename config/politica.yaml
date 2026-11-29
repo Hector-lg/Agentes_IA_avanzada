@@ -1,0 +1,53 @@
+# Política del Agente de Soporte (Manual §5.6 y §7.3 / PRD §10).
+# Prioridad, confianza y acciones las decide el código; el LLM no.
+
+confianza_min: 0.6
+escalamiento_critico_max_seg: 300
+
+# Pesos de severidad de la regla en el puntaje de prioridad (fase 1)
+peso_severidad:
+  info: 0.5
+  baja: 1.0
+  media: 2.0
+  alta: 3.0
+  critica: 4.0
+
+# Cortes del puntaje → etiqueta de prioridad
+cortes_prioridad:
+  baja: 2.0    # < 2
+  media: 4.0   # < 4
+  alta: 7.0    # < 7; ≥ 7 → critica
+
+# factor_monto = 1 + log10(1 + monto / monto_ref)
+monto_ref: 10000.0
+
+# factor_antiguedad: cosechas más viejas pesan un poco más (meses desde vintage)
+antiguedad:
+  meses_ref: 12.0
+  incremento_max: 0.5  # factor en [1.0, 1.0 + incremento_max]
+
+# Acciones por prioridad (tabla de decisión)
+acciones:
+  baja:
+    - ticket_crear
+    - ticket_comentar
+  media:
+    - ticket_crear
+    - ticket_comentar
+  alta:
+    - ticket_crear
+    - ticket_comentar
+    - ticket_actualizar_campos
+    - notificar:dueno_datos
+  critica:
+    - ticket_crear
+    - ticket_comentar
+    - ticket_actualizar_campos
+    - notificar:dueno_datos
+    - notificar:lider_riesgo
+    - corte_dictaminar:no_apto
+
+# Si la confianza < confianza_min, no se actualiza ni escala
+si_confianza_baja:
+  - ticket_crear
+  - marcar_revision_manual

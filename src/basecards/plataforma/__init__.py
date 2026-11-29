@@ -1,15 +1,18 @@
 """Plataforma común (E0): configuración, cliente LLM, loop ReAct y seguridad.
 
 Expone la configuración tipada por perfil de hardware, la fábrica del cliente
-LLM local y el ``StateGraph`` ReAct con guardrails en código (RP-02, RP-10).
-Cambiar de modelo o de perfil debe ser solo configuración (``.env``), nunca
-código (PRD §8.1).
+LLM local, el ``StateGraph`` ReAct con guardrails en código (RP-02, RP-10) y
+el contexto de ejecución con ``policy.check`` (RNF-02, RC-01). Cambiar de
+modelo o de perfil debe ser solo configuración (``.env``), nunca código
+(PRD §8.1).
 """
 
 from __future__ import annotations
 
 from basecards.plataforma.config import Perfil, PerfilHardware, Settings, obtener_settings
+from basecards.plataforma.contexto import RunContext, thread_id
 from basecards.plataforma.estado import EstadoReAct, ResultadoValidacion, estado_inicial
+from basecards.plataforma.herramientas import herramienta_segura, herramientas_de
 from basecards.plataforma.llm import (
     LLMError,
     crear_chat_model,
@@ -18,20 +21,27 @@ from basecards.plataforma.llm import (
     verificar_contexto,
 )
 from basecards.plataforma.loop_react import config_loop, construir_loop_react
+from basecards.plataforma.policy import Decision, check
 
 __all__ = [
+    "Decision",
     "EstadoReAct",
     "LLMError",
     "Perfil",
     "PerfilHardware",
     "ResultadoValidacion",
+    "RunContext",
     "Settings",
+    "check",
     "config_loop",
     "construir_loop_react",
     "crear_chat_model",
     "crear_embeddings",
     "estado_inicial",
+    "herramienta_segura",
+    "herramientas_de",
     "leer_tokens",
     "obtener_settings",
+    "thread_id",
     "verificar_contexto",
 ]

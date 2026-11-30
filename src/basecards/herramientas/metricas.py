@@ -25,6 +25,8 @@ from basecards.herramientas.skills import Agregado, Metrica, MetricasDoc
 FUNCIONES_DSL = frozenset({"sum", "count"})
 FORMATOS_VALOR = frozenset({"pct1", "pct2", "mxn", "mxn_millones", "int"})
 
+RAIZ_REPO = Path(__file__).resolve().parents[3]
+
 _COHORTE_RE = re.compile(r"^(?:\d{6}|todas)$")
 _IDENTIFICADOR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _SUFIJOS_TABLA = frozenset({".parquet", ".csv"})
@@ -219,21 +221,46 @@ class _Parser:
         return _Columna(columna.valor, nombre)
 
 
-def _sql(nodo: _Nodo) -> str:
+def _ventana_acumulada(agregado: str, particion: tuple[str, ...]) -> str:
+    """Envuelve ``SUM(col)`` en una ventana acumulada por MOB."""
+    over = ""
+    if particion:
+        columnas = ", ".join(f'"{columna}"' for columna in particion)
+        over = f"PARTITION BY {columnas} "
+    return (
+        f"SUM({agregado}) OVER ({over}ORDER BY \"MOB\" "
+        "ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)"
+    )
+
+
+def _sql(
+    nodo: _Nodo,
+    acumulados: frozenset[str] = frozenset(),
+    particion: tuple[str, ...] = (),
+) -> str:
     if isinstance(nodo, _Numero):
         return repr(nodo.valor)
     if isinstance(nodo, _Columna):
-        return f'{nodo.agregacion.upper()}("{nodo.nombre}")'
+        agregado = f'{nodo.agregacion.upper()}("{nodo.nombre}")'
+        if nodo.agregacion == "sum" and nodo.nombre in acumulados:
+            return _ventana_acumulada(agregado, particion)
+        return agregado
     if isinstance(nodo, _Negativo):
-        return f"-({_sql(nodo.operando)})"
-    izquierda = _sql(nodo.izquierda)
-    derecha = _sql(nodo.derecha)
+        return f"-({_sql(nodo.operando, acumulados, particion)})"
+    izquierda = _sql(nodo.izquierda, acumulados, particion)
+    derecha = _sql(nodo.derecha, acumulados, particion)
     if nodo.operador == "/":
         return f"({izquierda}) / NULLIF(({derecha}), 0)"
     return f"({izquierda}) {nodo.operador} ({derecha})"
 
 
-def _agregado_sql(agregado: Agregado, columnas: set[str]) -> str:
+def _agregado_sql(
+    agregado: Agregado,
+    columnas: set[str],
+    *,
+    acumulados: frozenset[str] = frozenset(),
+    particion: tuple[str, ...] = (),
+) -> str:
     columna = agregado.sum if agregado.sum is not None else agregado.count
     if columna is None or not _IDENTIFICADOR_RE.fullmatch(columna):
         raise MetricaError(
@@ -248,10 +275,19 @@ def _agregado_sql(agregado: Agregado, columnas: set[str]) -> str:
             "metrics.yaml",
         )
     funcion = "SUM" if agregado.sum is not None else "COUNT"
-    return f'{funcion}("{columna}")'
+    base = f'{funcion}("{columna}")'
+    if funcion == "SUM" and columna in acumulados:
+        return _ventana_acumulada(base, particion)
+    return base
 
 
-def compilar_expresion(expresion: str, columnas: Iterable[str]) -> str:
+def compilar_expresion(
+    expresion: str,
+    columnas: Iterable[str],
+    *,
+    acumulados: Iterable[str] = (),
+    particion: Iterable[str] = (),
+) -> str:
     """Convierte una expresión del DSL en SQL de DuckDB, sin ejecutarla."""
     permitidas = set(columnas)
     if not permitidas:
@@ -261,22 +297,45 @@ def compilar_expresion(expresion: str, columnas: Iterable[str]) -> str:
             "schema.json",
         )
     nodo = _Parser(_tokenizar(expresion), permitidas, "metrics.yaml").analizar()
-    return _sql(nodo)
+    return _sql(nodo, frozenset(acumulados), tuple(particion))
 
 
-def compilar_metrica(metrica: Metrica, columnas: Iterable[str]) -> str:
+def compilar_metrica(
+    metrica: Metrica,
+    columnas: Iterable[str],
+    *,
+    acumulados: Iterable[str] = (),
+    particion: Iterable[str] = (),
+) -> str:
     """Compila una métrica completa: expresión o razón de sumas."""
     permitidas = set(columnas)
+    acumuladas = frozenset(acumulados)
+    partes = tuple(particion)
     if metrica.expresion is not None:
-        return compilar_expresion(metrica.expresion, permitidas)
+        return compilar_expresion(
+            metrica.expresion,
+            permitidas,
+            acumulados=acumuladas,
+            particion=partes,
+        )
     if metrica.numerador is None or metrica.denominador is None:
         raise MetricaError(
             "E-MET-002",
             "la métrica no declara expresion ni numerador/denominador",
             "metrics.yaml",
         )
-    numerador = _agregado_sql(metrica.numerador, permitidas)
-    denominador = _agregado_sql(metrica.denominador, permitidas)
+    numerador = _agregado_sql(
+        metrica.numerador,
+        permitidas,
+        acumulados=acumuladas,
+        particion=partes,
+    )
+    denominador = _agregado_sql(
+        metrica.denominador,
+        permitidas,
+        acumulados=acumuladas,
+        particion=partes,
+    )
     return f"({numerador}) / NULLIF(({denominador}), 0)"
 
 
@@ -325,16 +384,36 @@ def _cargar_columnas(ruta: Path) -> dict[str, Any]:
     return columnas
 
 
+def _ruta_por_corte() -> Path:
+    """Resuelve ``BASECARDS_CORTE`` dentro de ``data/cortes/{corte}/``."""
+    corte = os.environ.get("BASECARDS_CORTE", "").strip()
+    if not corte:
+        return RAIZ_REPO / "data" / "base_cards.parquet"
+    if not re.fullmatch(r"\d{6}", corte):
+        raise MetricaError(
+            "E-MET-020",
+            f"BASECARDS_CORTE inválido {corte!r}; usa AAAAMM",
+            "datos",
+        )
+    base = RAIZ_REPO / "data" / "cortes" / corte
+    for nombre in ("base_cards.parquet", "base_cards.csv", "base_cards_sintetica.csv"):
+        candidata = base / nombre
+        if candidata.is_file():
+            return candidata
+    raise MetricaError(
+        "E-MET-020",
+        f"no se encontró el corte {corte!r} en {base}: "
+        "se esperaba base_cards.parquet, base_cards.csv o base_cards_sintetica.csv",
+        "datos",
+    )
+
+
 def _ruta_datos(datos: Path | str | None) -> Path:
     if datos is not None:
         ruta = Path(datos).expanduser()
     else:
         entorno = os.environ.get("BASECARDS_DATOS")
-        ruta = (
-            Path(entorno).expanduser()
-            if entorno
-            else Path(__file__).resolve().parents[3] / "data" / "base_cards.parquet"
-        )
+        ruta = Path(entorno).expanduser() if entorno else _ruta_por_corte()
     ruta = ruta.resolve()
     if not ruta.is_file():
         raise MetricaError("E-MET-020", f"no existe la fuente de datos {ruta}", "datos")
@@ -429,12 +508,16 @@ def metricas_calcular(
 
     Devuelve un diccionario con claves ``{{m.<metrica>.<cohorte>.<MOBn>|<formato>}}``
     y valores ya convertidos al tipo del formato. La fuente de datos se toma de
-    ``datos``, de ``BASECARDS_DATOS`` o de ``data/base_cards.parquet``.
+    ``datos``, de ``BASECARDS_DATOS``, del corte indicado en ``BASECARDS_CORTE``
+    (``data/cortes/{corte}/base_cards.parquet``, ``.csv`` o
+    ``base_cards_sintetica.csv``) o de ``data/base_cards.parquet``.
 
     Cada métrica se traduce a SQL de DuckDB y se agrega con razón de sumas:
     ``SUM(numerador) / NULLIF(SUM(denominador), 0)``. Las filas se filtran por
-    ``MOB``, por ``VINTAGE`` (salvo ``cohorte="todas"``) y por el filtro de
-    exposición de ``metrics.yaml``. Solo aparecen las claves de los MOB con datos.
+    ``VINTAGE`` (salvo ``cohorte="todas"``) y el filtro de exposición se evalúa
+    sobre la exposición agregada de la cohorte × MOB. Las columnas declaradas en
+    ``acumulados`` se suman con una ventana hasta el MOB reportado. Solo aparecen
+    las claves de los MOB con datos que pasan el filtro de exposición.
     """
     ruta = Path(skill_ruta).expanduser().resolve()
     if not ruta.is_dir():
@@ -462,6 +545,7 @@ def metricas_calcular(
             "parámetros",
         )
 
+    acumulados = frozenset(documento.acumulados)
     seleccion: list[str] = []
     for nombre, metrica in documento.metricas.items():
         if metrica.formato not in FORMATOS_VALOR:
@@ -470,12 +554,19 @@ def metricas_calcular(
                 f"formato desconocido {metrica.formato!r} en la métrica {nombre!r}",
                 "metrics.yaml",
             )
-        seleccion.append(f'{compilar_metrica(metrica, nombres)} AS "m{len(seleccion)}"')
+        seleccion.append(
+            f'{compilar_metrica(metrica, nombres, acumulados=acumulados)} AS "m{len(seleccion)}"'
+        )
+    columnas_metricas = [f'"m{indice}"' for indice in range(len(seleccion))]
 
-    filtros = [f'"MOB" BETWEEN {mob_min} AND {mob_max}']
+    # La acumulación necesita ver todos los MOB desde 0 hasta mob_max; el rango
+    # solicitado se aplica en la consulta exterior.
+    filtros = [f'"MOB" <= {mob_max}']
     if cohorte != "todas":
         filtros.append(f'"VINTAGE" = {int(cohorte)}')
+
     exposicion = documento.filtro_exposicion
+    filtro_exposicion: str | None = None
     if exposicion is not None:
         if not _IDENTIFICADOR_RE.fullmatch(exposicion.columna) or exposicion.columna not in nombres:
             raise MetricaError(
@@ -487,14 +578,25 @@ def metricas_calcular(
             raise MetricaError(
                 "E-MET-002", "el mínimo de exposición debe ser finito", "metrics.yaml"
             )
-        filtros.append(f'COALESCE("{exposicion.columna}", 0) >= {exposicion.min!r}')
+        # El umbral se evalúa sobre la exposición agregada de la cohorte × MOB,
+        # no sobre cada fila: el cubo es granular y una cohorte puede tener
+        # muchas filas pequeñas.
+        seleccion.append(
+            f'SUM(COALESCE("{exposicion.columna}", 0)) AS "_exposicion"'
+        )
+        filtro_exposicion = f'"_exposicion" >= {exposicion.min!r}'
 
     fuente_ruta = _ruta_datos(datos)
     conexion, fuente, parametros = _abrir_fuente(fuente_ruta, tabla)
     sql = (
-        f'SELECT "MOB", {", ".join(seleccion)} FROM {fuente} '
-        f'WHERE {" AND ".join(filtros)} GROUP BY "MOB" ORDER BY "MOB"'
+        f'WITH agregado AS (SELECT "MOB", {", ".join(seleccion)} FROM {fuente} '
+        f'WHERE {" AND ".join(filtros)} GROUP BY "MOB") '
+        f'SELECT "MOB", {", ".join(columnas_metricas)} FROM agregado '
+        f'WHERE "MOB" BETWEEN {mob_min} AND {mob_max}'
     )
+    if filtro_exposicion is not None:
+        sql += f" AND {filtro_exposicion}"
+    sql += ' ORDER BY "MOB"'
     try:
         filas = conexion.execute(sql, parametros).fetchall()
     except duckdb.Error as exc:

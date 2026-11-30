@@ -121,6 +121,20 @@ def test_formato_desconocido(copia: Path) -> None:
     assert "E-SKL-023" in _codigos(skill_validar(copia))
 
 
+def test_columna_acumulada_inexistente(copia: Path) -> None:
+    _reemplazar(copia / "metrics.yaml", "- EXPENSES_TOTAL", "- FANTASMA")
+    assert "E-SKL-024" in _codigos(skill_validar(copia))
+
+
+def test_columna_acumulada_solo_admite_sum(copia: Path) -> None:
+    _reemplazar(
+        copia / "metrics.yaml",
+        "expresion: \"sum(ACCOUNTS)\"",
+        "expresion: \"count(EXPENSES_TOTAL)\"",
+    )
+    assert "E-SKL-024" in _codigos(skill_validar(copia))
+
+
 # ---------------------------------------------------------------------------
 # charts.yaml
 # ---------------------------------------------------------------------------

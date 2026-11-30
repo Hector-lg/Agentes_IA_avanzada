@@ -252,6 +252,7 @@ Eso no es un `E-VER-*`: es un resultado de negocio que obliga a corregir la narr
 | `E-SKL-021` | `_validar_metricas`, `_validar_graficas` | Una métrica, agrupación, indicador o serie referencia una columna o métrica inexistente | Nombre mal escrito o schema incompleto | Corregir la referencia o declarar la columna/métrica |
 | `E-SKL-022` | `_validar_expresion` | La expresión de una métrica es inválida: carácter no permitido, expresión vacía, paréntesis desbalanceados, función sin paréntesis o función no permitida | Fórmula mal escrita o uso de una función fuera de `sum` y `count` | Corregir la expresión; solo se admiten columnas, números, `+ - * /`, paréntesis, `sum` y `count` |
 | `E-SKL-023` | `_validar_metricas` | Una métrica usa un formato desconocido | Formato fuera de `pct1`, `pct2`, `mxn`, `mxn_millones`, `int` | Usar uno de los formatos permitidos |
+| `E-SKL-024` | `_validar_metricas` | Una columna de `acumulados` no existe, no es una métrica del schema, está duplicada o se usa con `count()` | La lista de columnas acumuladas contradice el schema o el DSL | Declarar una columna de tipo métrica y usarla solo con `sum()` |
 | `E-SKL-030` | `_cargar_yaml`, `_validar_graficas` | `charts.yaml` no es YAML válido, no cumple el modelo `GraficasDoc`, una gráfica no declara series o una tabla no declara columnas | YAML mal formado o gráfica/tabla incompleta | Corregir `charts.yaml` |
 | `E-SKL-031` | `_validar_graficas` | Una serie usa una métrica que no existe en `metrics.yaml` | Nombre mal escrito o métrica no declarada | Corregir el nombre o declarar la métrica |
 | `E-SKL-032` | `_validar_graficas` | La configuración de la gráfica es inconsistente: un tipo nativo no está marcado como nativo, un tipo de imagen no usa `matplotlib` o `eje_x` no es dimensión | `charts.yaml` contradice el tipo de gráfica o el schema | Corregir `nativa`, `motor` o `eje_x` |
@@ -283,7 +284,7 @@ Eso no es un `E-VER-*`: es un resultado de negocio que obliga a corregir la narr
 | `E-MET-012` | Parser y validación | Una columna no existe en el schema o es inválida | Nombre mal escrito o columna no declarada | Corregir el nombre o declarar la columna |
 | `E-MET-013` | Parser | Se usó una función no permitida | Solo se admite `sum` y `count` | Cambiar la función o calcularlo en otra métrica |
 | `E-MET-014` | Validación de métricas | El formato de una métrica es desconocido | Formato fuera de los permitidos | Usar `pct1`, `pct2`, `mxn`, `mxn_millones` o `int` |
-| `E-MET-020` | Carga de datos | La fuente es inválida: no existe, la extensión no está soportada, el nombre de tabla es inválido, DuckDB no tiene tablas, tiene varias tablas sin `tabla` o no se pudo abrir | Ruta, extensión o tabla equivocada | Usar `.parquet`, `.csv`, `.duckdb` o `.db`; indicar `tabla` si hay varias |
+| `E-MET-020` | Carga de datos | La fuente es inválida: no existe, `BASECARDS_CORTE` no es `AAAAMM` o no tiene archivo, la extensión no está soportada, el nombre de tabla es inválido, DuckDB no tiene tablas, tiene varias tablas sin `tabla` o no se pudo abrir | Ruta, corte, extensión o tabla equivocada | Usar `.parquet`, `.csv`, `.duckdb` o `.db`; indicar `tabla` si hay varias |
 | `E-MET-021` | Ejecución de DuckDB | La consulta falló | Columna/tipo incompatible, dato corrupto o error de DuckDB | Revisar el mensaje, el schema y la fuente de datos |
 
 ---

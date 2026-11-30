@@ -525,9 +525,15 @@ make demo                        # o: docker compose -f docker-compose.yml --pro
   evento de Redis y corre K-01 sobre las predicciones de Postgres).
 - **Sin Docker:** `python -m basecards.modelo.demo` hace lo mismo con Parquet y JSON.
 
-Probado aquí: el compose valida con `docker compose config`, y la demo con el corte 202609 contra un
-PostgreSQL 16 local da dictamen apto, 2,179,666 predicciones en Postgres y 24 hallazgos K-01 leídos de ahí (21 de severidad media, 2 alta y 1 crítica, los mismos que con el Parquet) en ~4 min. El stream de Redis se probó con un cliente falso; con el
-Redis de Docker queda por correr `make demo`.
+Con el corte 202609, `docker compose --profile e2 run --rm mpdc` da:
+
+- **E1:** dictamen apto.
+- **E2:** 2,179,666 predicciones copiadas al Postgres del compose y el evento publicado en su Redis.
+- **E3:** toma el evento de Redis y lee las predicciones de Postgres. Encuentra 24 hallazgos K-01 (21
+  de severidad media, 2 alta y 1 crítica), los mismos que con el Parquet.
+
+Tarda ~3.5 min, más la construcción de la imagen la primera vez (~3 min). La imagen necesita
+`libgomp1`: sin el runtime de OpenMP, LightGBM no se importa y la API tampoco arranca.
 
 ### 9.4 KPIs del MPDC para la demo
 

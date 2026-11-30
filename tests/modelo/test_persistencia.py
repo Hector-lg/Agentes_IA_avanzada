@@ -178,6 +178,8 @@ def test_compose_y_make_demo():
         assert mpdc["depends_on"][servicio]["condition"] == "service_healthy"
     make = (ROOT / "Makefile").read_text(encoding="utf-8")
     assert "\ndemo:" in make and "--profile e2 run --rm mpdc" in make
+    # Sin el runtime de OpenMP, importar LightGBM falla y la API no arranca en la imagen
+    assert "libgomp1" in (ROOT / "Dockerfile").read_text(encoding="utf-8")
 
 
 # --------------------------------------------------------------------------------------------

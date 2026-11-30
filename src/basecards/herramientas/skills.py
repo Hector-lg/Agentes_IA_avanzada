@@ -402,6 +402,7 @@ class Grafica(BaseModel):
     eje_x: str | None = None
     series: list[SerieGrafica] = Field(default_factory=list)
     origen: str | None = None
+    indicador: str | None = None
     columnas: list[str] = Field(default_factory=list)
     max_filas: int | None = None
     filtro: str | None = None
@@ -873,6 +874,19 @@ def _validar_graficas(
             acc.error("E-SKL-030", "la gráfica no declara series", "charts.yaml", ruta)
         if grafica.tipo == "tabla" and not grafica.columnas:
             acc.error("E-SKL-030", "la tabla no declara columnas", "charts.yaml", ruta)
+        if grafica.indicador is not None:
+            indicadores = (
+                {indicador.metrica for indicador in doc_metricas.esperadas.indicadores}
+                if doc_metricas is not None and doc_metricas.esperadas is not None
+                else set()
+            )
+            if grafica.indicador not in indicadores:
+                acc.error(
+                    "E-SKL-033",
+                    f"indicador desconocido '{grafica.indicador}'",
+                    "charts.yaml",
+                    f"{ruta}.indicador",
+                )
         for serie in grafica.series:
             if doc_metricas is not None and serie.metrica not in metricas:
                 acc.error(

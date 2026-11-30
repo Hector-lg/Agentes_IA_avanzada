@@ -81,8 +81,8 @@ class PresentacionesDependencies:
     """Contratos de las herramientas usadas por el grafo.
 
     Todas las funciones reciben las mismas firmas públicas que las herramientas
-    de ``basecards.herramientas``. ``graficas_generar`` todavía no existe en la
-    capa base, por lo que se inyecta explícitamente.
+    de ``basecards.herramientas``. Las dependencias se inyectan para probar el
+    flujo con mocks y para que el LLM no controle el enrutamiento.
     """
 
     skill_validar: Tool
@@ -240,6 +240,8 @@ def _route_graficas(state: GraphState) -> list[Send]:
                 "cohorte": state.get("cohorte"),
                 "metricas": state.get("metricas", {}),
                 "datos": state.get("datos"),
+                "tabla": state.get("tabla"),
+                "ruta_pptx": state.get("ruta_pptx"),
             },
         )
         for grafica_id in ids
@@ -451,12 +453,16 @@ def construir_grafo(
         try:
             ruta = _skill_path(state["skill"])
             grafica_id = state["grafica_id"]
+            ruta_pptx = state.get("ruta_pptx")
+            salida_dir = Path(ruta_pptx).parent / "graficas" if ruta_pptx else None
             datos = dependencias.graficas_generar(
                 skill_ruta=ruta,
                 grafica_id=grafica_id,
                 cohorte=state["cohorte"],
                 metricas=state.get("metricas", {}),
                 datos=state.get("datos"),
+                tabla=state.get("tabla"),
+                salida_dir=salida_dir,
             )
             return {"graficas": [{"grafica_id": grafica_id, "datos": datos}], "error": None}
         except Exception as exc:  # noqa: BLE001

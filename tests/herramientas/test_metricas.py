@@ -13,6 +13,7 @@ from basecards.herramientas.metricas import (
     MetricaError,
     compilar_expresion,
     compilar_metrica,
+    metricas_agrupar,
     metricas_calcular,
 )
 from basecards.herramientas.skills import Agregado, Metrica
@@ -213,6 +214,41 @@ def test_cohorte_todas_agrega_todos_los_vintages(datos: Path) -> None:
 def test_denominador_cero_devuelve_cero(datos: Path) -> None:
     resultado = metricas_calcular(SKILL, "202401", 3, 3, datos=datos)
     assert resultado["{{m.tasa_ncl.202401.MOB3|pct2}}"] == 0.0
+
+
+# ---------------------------------------------------------------------------
+# Agrupaciones
+# ---------------------------------------------------------------------------
+
+
+def test_agrupa_por_vintage_en_el_mob_indicado(datos: Path) -> None:
+    filas = metricas_agrupar(SKILL, "todas", 0, 0, ["VINTAGE"], datos=datos)
+    assert [fila["VINTAGE"] for fila in filas] == [202401, 202402]
+    assert filas[0]["volumen"] == 1000
+    assert filas[1]["volumen"] == 500
+    assert filas[0]["margen"] == pytest.approx(300.0)
+    assert filas[1]["margen"] == pytest.approx(150.0)
+
+
+def test_agrupa_por_vintage_y_mob_acumulando_por_grupo(datos: Path) -> None:
+    filas = metricas_agrupar(SKILL, "todas", 1, 1, ["VINTAGE", "MOB"], datos=datos)
+    por_vintage = {fila["VINTAGE"]: fila for fila in filas}
+    assert por_vintage[202401]["margen"] == pytest.approx(50.0)
+    assert por_vintage[202402]["margen"] == pytest.approx(20.0)
+
+
+def test_agrupacion_aplica_exposicion_por_grupo(datos: Path) -> None:
+    filas = metricas_agrupar(SKILL, "202401", 2, 4, ["VINTAGE", "MOB"], datos=datos)
+    mobs = [fila["MOB"] for fila in filas]
+    assert mobs == [2, 3]
+    assert filas[0]["tasa_over30"] == pytest.approx(0.2)
+    assert filas[0]["margen"] == pytest.approx(-840.0)
+
+
+def test_agrupacion_invalida(datos: Path) -> None:
+    with pytest.raises(MetricaError) as exc:
+        metricas_agrupar(SKILL, "202401", 0, 0, ["FANTASMA"], datos=datos)
+    assert _codigo(exc) == "E-MET-005"
 
 
 def test_lee_una_base_duckdb(datos: Path, tmp_path: Path) -> None:

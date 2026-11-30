@@ -11,7 +11,7 @@ import json
 import math
 import os
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -613,4 +613,143 @@ def metricas_calcular(
             resultado[_clave(nombre, cohorte, mob, metrica.formato)] = _convertir(
                 valor, metrica.formato
             )
+    return resultado
+
+
+def metricas_agrupar(
+    skill_ruta: Path,
+    cohorte: str,
+    mob_min: int,
+    mob_max: int,
+    agrupacion: Sequence[str],
+    *,
+    datos: Path | str | None = None,
+    tabla: str | None = None,
+) -> list[dict[str, Any]]:
+    """Calcula las métricas agrupadas por dimensiones del schema.
+
+    Devuelve una fila por combinación de ``agrupacion`` con una clave por métrica
+    (nombre de la métrica, sin marcador) y el valor ya convertido al formato. Si
+    ``agrupacion`` incluye ``MOB`` se devuelven los MOB del rango; si no, se
+    devuelve un corte transversal en ``mob_min``.
+
+    La acumulación de columnas de ``acumulados`` se particiona por el resto de las
+    dimensiones de la agrupación. El filtro de exposición se evalúa sobre el grupo
+    reportado.
+    """
+    ruta = Path(skill_ruta).expanduser().resolve()
+    if not ruta.is_dir():
+        raise MetricaError("E-MET-001", f"no existe la skill {ruta}", "skill")
+    if not _COHORTE_RE.fullmatch(cohorte):
+        raise MetricaError(
+            "E-MET-003",
+            f"cohorte inválida {cohorte!r}; usa AAAAMM o 'todas'",
+            "parámetros",
+        )
+    _validar_rango(mob_min, mob_max)
+
+    dimensiones = tuple(dict.fromkeys(agrupacion))
+    if not dimensiones:
+        raise MetricaError("E-MET-005", "la agrupación no puede estar vacía", "parámetros")
+    if len(dimensiones) != len(agrupacion):
+        raise MetricaError("E-MET-005", "la agrupación tiene dimensiones duplicadas", "parámetros")
+
+    documento = _cargar_metricas(ruta)
+    columnas = _cargar_columnas(ruta)
+    nombres = set(columnas)
+    if "MOB" not in nombres:
+        raise MetricaError("E-MET-002", "schema.json no declara la columna MOB", "schema.json")
+    for dimension in dimensiones:
+        if dimension not in columnas or columnas[dimension].get("rol") != "dimension":
+            raise MetricaError(
+                "E-MET-005",
+                f"la agrupación '{dimension}' no es una dimensión del schema",
+                "parámetros",
+            )
+    if cohorte != "todas" and "VINTAGE" not in nombres:
+        raise MetricaError("E-MET-002", "schema.json no declara la columna VINTAGE", "schema.json")
+    tope = columnas["MOB"].get("max") if isinstance(columnas["MOB"], dict) else None
+    if isinstance(tope, (int, float)) and not isinstance(tope, bool) and mob_max > int(tope):
+        raise MetricaError(
+            "E-MET-004",
+            f"mob_max={mob_max} supera el máximo del schema ({int(tope)})",
+            "parámetros",
+        )
+
+    con_mob = "MOB" in dimensiones
+    columnas_grupo = list(dimensiones)
+    columnas_internas = list(dimensiones) if con_mob else [*dimensiones, "MOB"]
+    particion = tuple(dimension for dimension in columnas_internas if dimension != "MOB")
+    mob_tope = mob_max if con_mob else mob_min
+
+    acumulados = frozenset(documento.acumulados)
+    seleccion: list[str] = []
+    for nombre, metrica in documento.metricas.items():
+        if metrica.formato not in FORMATOS_VALOR:
+            raise MetricaError(
+                "E-MET-014",
+                f"formato desconocido {metrica.formato!r} en la métrica {nombre!r}",
+                "metrics.yaml",
+            )
+        seleccion.append(
+            f"{compilar_metrica(metrica, nombres, acumulados=acumulados, particion=particion)}"
+            f' AS "m{len(seleccion)}"'
+        )
+    columnas_metricas = [f'"m{indice}"' for indice in range(len(seleccion))]
+
+    filtros = [f'"MOB" <= {mob_tope}']
+    if cohorte != "todas":
+        filtros.append(f'"VINTAGE" = {int(cohorte)}')
+
+    exposicion = documento.filtro_exposicion
+    filtro_exposicion: str | None = None
+    if exposicion is not None:
+        if not _IDENTIFICADOR_RE.fullmatch(exposicion.columna) or exposicion.columna not in nombres:
+            raise MetricaError(
+                "E-MET-012",
+                f"columna de exposición inválida {exposicion.columna!r}",
+                "metrics.yaml",
+            )
+        if not math.isfinite(exposicion.min):
+            raise MetricaError(
+                "E-MET-002", "el mínimo de exposición debe ser finito", "metrics.yaml"
+            )
+        seleccion.append(f'SUM(COALESCE("{exposicion.columna}", 0)) AS "_exposicion"')
+        filtro_exposicion = f'"_exposicion" >= {exposicion.min!r}'
+
+    fuente_ruta = _ruta_datos(datos)
+    conexion, fuente, parametros = _abrir_fuente(fuente_ruta, tabla)
+    grupo_interno = ", ".join(f'"{columna}"' for columna in columnas_internas)
+    grupo_externo = ", ".join(f'"{columna}"' for columna in columnas_grupo)
+    sql = (
+        f'WITH agregado AS (SELECT {grupo_interno}, {", ".join(seleccion)} FROM {fuente} '
+        f'WHERE {" AND ".join(filtros)} GROUP BY {grupo_interno}) '
+        f'SELECT {grupo_externo}, {", ".join(columnas_metricas)} FROM agregado WHERE '
+    )
+    if con_mob:
+        sql += f'"MOB" BETWEEN {mob_min} AND {mob_max}'
+    else:
+        sql += f'"MOB" = {mob_min}'
+    if filtro_exposicion is not None:
+        sql += f" AND {filtro_exposicion}"
+    sql += f" ORDER BY {grupo_externo}"
+    try:
+        filas = conexion.execute(sql, parametros).fetchall()
+    except duckdb.Error as exc:
+        raise MetricaError(
+            "E-MET-021", f"error al ejecutar la consulta: {exc}", "metrics.yaml"
+        ) from exc
+    finally:
+        conexion.close()
+
+    resultado: list[dict[str, Any]] = []
+    for fila in filas:
+        registro: dict[str, Any] = {}
+        for dimension, valor in zip(columnas_grupo, fila[: len(columnas_grupo)], strict=True):
+            registro[dimension] = valor
+        for (nombre, metrica), valor in zip(
+            documento.metricas.items(), fila[len(columnas_grupo) :], strict=True
+        ):
+            registro[nombre] = _convertir(valor, metrica.formato)
+        resultado.append(registro)
     return resultado

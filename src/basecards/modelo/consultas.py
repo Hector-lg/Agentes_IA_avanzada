@@ -283,3 +283,152 @@ def fuera_de_intervalo(
     """
     with conexion(f) as con:
         return con.execute(sql, params).df()
+
+
+# --------------------------------------------------------------------------------------------
+# Riesgo × rentabilidad, ranking de estrategias y calidad del modelo
+# --------------------------------------------------------------------------------------------
+def riesgo_rentabilidad(
+    f: Fuentes,
+    *,
+    por_segmento: bool = True,
+    familia: str | None = None,
+    vintage_desde: int | None = None,
+    vintage_hasta: int | None = None,
+) -> pd.DataFrame:
+    """Estrategia (× segmento) al MOB horizonte: NCL, Over30 y margen esperados, y su ranking.
+
+    Cada valor es el promedio de las cohortes ponderado por sus cuentas originadas (ACCOUNTS_0),
+    igual que `puntuar.ranking_estrategias`: sin filtros da el ranking de ranking_estrategias.parquet.
+    """
+    por = ["STRATEGY", "STRATEGY_SEGMENT"] if por_segmento else ["STRATEGY"]
+    params: list[Any] = []
+    filtros = ""
+    for condicion, valor in (
+        ("FAMILIA = ?", familia),
+        ("VINTAGE >= ?", vintage_desde),
+        ("VINTAGE <= ?", vintage_hasta),
+    ):
+        if valor is not None:
+            filtros += f" AND {condicion}"
+            params.append(valor)
+    with conexion(f) as con:
+        columnas = [
+            c[0]
+            for c in con.execute("DESCRIBE horizonte").fetchall()
+            if c[0].endswith(("_q05", "_q50", "_q95", "_observado"))
+        ]
+        promedios = ",\n".join(
+            f"sum({c} * ACCOUNTS_0) FILTER (WHERE {c} IS NOT NULL)"
+            f" / sum(ACCOUNTS_0) FILTER (WHERE {c} IS NOT NULL) AS {c}"
+            for c in columnas
+        )
+        sql = f"""
+            SELECT row_number() OVER (ORDER BY margen_por_cuenta_q50 DESC) AS ranking, *
+            FROM (
+                SELECT {", ".join(por)}, any_value(FAMILIA) AS FAMILIA,
+                       count(*) AS cohortes,
+                       count(margen_por_cuenta_observado) AS cohortes_con_observado,
+                       sum(ACCOUNTS_0)::BIGINT AS cuentas,
+                       {promedios}
+                FROM horizonte
+                WHERE TRUE{filtros}
+                GROUP BY {", ".join(por)}
+            )
+            ORDER BY ranking
+        """
+        return con.execute(sql, params).df()
+
+
+def _mejora(modelo: float, base: float) -> float:
+    return 100 * (1 - modelo / base) if base else float("nan")
+
+
+def calidad_modelo(f: Fuentes) -> dict[str, Any]:
+    """Métricas del modelo que puntuó el corte, listas para graficar.
+
+    - `resumen`: por indicador, cobertura cruda y CQR del backtest, pinball q50 contra los dos
+      baselines (y su mejora) y Spearman del ranking estrategia × segmento.
+    - `cobertura`: por indicador × familia, la del backtest con CQR y la observada en las filas
+      del mes del corte (fuera de tiempo real).
+    - `pinball`: por indicador, origen del backtest y baseline, la mejora de la pinball q50.
+    - `m4`, `umbrales` (nivel de riesgo a MOB 12), `promocion` (rango de cobertura) y `modelo`.
+    """
+    meta = json.loads((f.bundle / "bundle.json").read_text(encoding="utf-8"))
+    backtest = json.loads((f.bundle / "backtest.json").read_text(encoding="utf-8"))
+    objetivos = meta["metricas"]["objetivos"]
+    resumen = pd.DataFrame(
+        [
+            {
+                "indicador": obj,
+                "cobertura_cruda": r["cobertura_cruda"],
+                "cobertura_cqr": r["cobertura_cqr"],
+                "pinball_q50": r["pinball_q50"],
+                "pinball_q50_curva": r["pinball_q50_curva"],
+                "pinball_q50_arbol": r["pinball_q50_arbol"],
+                "mejora_vs_curva_pct": r["mejora_pinball_q50_vs_curva_pct"],
+                "mejora_vs_arbol_pct": r["mejora_pinball_q50_vs_arbol_pct"],
+                "spearman": r.get("spearman_estrategia_segmento"),
+            }
+            for obj, r in objetivos.items()
+        ]
+    )
+    cobertura = [
+        {"indicador": obj, "familia": fam, "fuente": "backtest con CQR", "cobertura": c}
+        for obj, r in objetivos.items()
+        for fam, c in {"Todas": r["cobertura_cqr"], **r["cobertura_cqr_por_familia"]}.items()
+    ]
+    sql = """
+        SELECT indicador,
+               CASE WHEN grouping(fa.FAMILIA) = 1 THEN 'Todas'
+                    ELSE coalesce(fa.FAMILIA, 'Desconocida') END AS familia,
+               'filas del corte' AS fuente,
+               1 - avg(fuera_de_intervalo::INT) AS cobertura
+        FROM predicciones p LEFT JOIN familias fa USING (STRATEGY)
+        WHERE fuera_de_tiempo AND observado IS NOT NULL
+        GROUP BY GROUPING SETS ((indicador, fa.FAMILIA), (indicador))
+        ORDER BY indicador, familia
+    """
+    with conexion(f) as con:
+        corte = con.execute(sql).df()
+    pinball = [
+        {
+            "indicador": obj,
+            "origen": o["origen"],
+            "baseline": nombre,
+            "mejora_pct": _mejora(r["pinball_q50"], r[f"pinball_q50_{sufijo}"]),
+        }
+        for o in backtest["por_origen"]
+        for obj, r in o["objetivos"].items()
+        for nombre, sufijo in (("curva promedio", "curva"), ("árbol", "arbol"))
+    ]
+    m4 = meta["metricas"].get("m4") or {}
+    kpis = {
+        "mejora_vs_curva_pct": (
+            resumen["mejora_vs_curva_pct"].min(),
+            resumen["mejora_vs_curva_pct"].max(),
+        ),
+        "mejora_vs_arbol_pct": (
+            resumen["mejora_vs_arbol_pct"].min(),
+            resumen["mejora_vs_arbol_pct"].max(),
+        ),
+        "spearman": resumen["spearman"].max(),
+        "mape_m4_pct": m4.get("mape_agregado_pct", float("nan")),
+    }
+    return {
+        "resumen": resumen,
+        "kpis": kpis,
+        "cobertura": pd.concat([pd.DataFrame(cobertura), corte], ignore_index=True),
+        "pinball": pd.DataFrame(pinball).sort_values("origen", kind="stable", ignore_index=True),
+        "m4": m4,
+        "umbrales": meta["nivel_riesgo"]["umbrales"],
+        "promocion": meta.get("promocion_cfg") or {},
+        "modelo": {
+            "version": meta["version"],
+            "creado": meta["creado"],
+            "entrenado_hasta": meta["entrenado_hasta"],
+            "rapido": meta.get("rapido", False),
+            "filas_entrenamiento": meta["datos"].get("filas_entrenamiento"),
+            "es_champion": meta.get("es_champion", False),
+        },
+    }

@@ -145,3 +145,53 @@ def test_pagina_sin_scoring_explica_que_correr(entorno, monkeypatch, tmp_path):
     monkeypatch.setenv("DIR_PREDICCIONES", str(tmp_path))
     at = AppTest.from_file(str(PAGINAS / "mpdc_vintage.py"), default_timeout=60).run()
     assert not at.exception and "basecards.modelo.puntuar" in at.error[0].value
+
+
+def test_riesgo_rentabilidad_es_el_ranking_del_scoring(salidas):
+    f, _ = salidas
+    rk = pd.read_parquet(f.ranking)
+    rr = consultas.riesgo_rentabilidad(f)
+    assert list(rr["ranking"]) == list(range(1, len(rk) + 1))
+    assert list(rr["STRATEGY_SEGMENT"]) == list(rk["STRATEGY_SEGMENT"])
+    for c in ("margen_por_cuenta_q50", "tasa_ncl_q50", "tasa_over30_q95"):
+        assert np.allclose(rr[c], rk[c]), c
+    assert (rr["cuentas"] == rk["cuentas"]).all() and (rr["cohortes"] == rk["cohortes"]).all()
+    daria = consultas.riesgo_rentabilidad(f, por_segmento=False, familia="DARIA")
+    assert set(daria["STRATEGY"]) <= {"DARIA 1.6", "DARIA 2.0"} and daria["STRATEGY"].is_unique
+    assert daria["margen_por_cuenta_q50"].is_monotonic_decreasing
+    recientes = consultas.riesgo_rentabilidad(f, vintage_desde=202601, vintage_hasta=202609)
+    assert 0 < recientes["cohortes"].sum() < rr["cohortes"].sum()
+
+
+def test_calidad_modelo(salidas):
+    f, _ = salidas
+    meta = json.loads((f.bundle / "bundle.json").read_text(encoding="utf-8"))
+    q = consultas.calidad_modelo(f)
+    res = q["resumen"].set_index("indicador")
+    for obj, r in meta["metricas"]["objetivos"].items():
+        assert res.at[obj, "cobertura_cqr"] == r["cobertura_cqr"]
+        assert res.at[obj, "mejora_vs_arbol_pct"] == r["mejora_pinball_q50_vs_arbol_pct"]
+    cob = q["cobertura"].set_index(["fuente", "indicador", "familia"])["cobertura"]
+    assert cob[("backtest con CQR", "tasa_ncl", "Todas")] == res.at["tasa_ncl", "cobertura_cqr"]
+    corte = consultas.resumen_corte(f).set_index("indicador")
+    for ind in ("tasa_ncl", "tasa_over30"):
+        assert np.isclose(
+            cob[("filas del corte", ind, "Todas")], 1 - corte.at[ind, "pct_fuera"] / 100
+        )
+    pin = q["pinball"]
+    assert (
+        len(pin) == len(meta["metricas"]["origenes"]) * 3 * 2
+        and pin["origen"].is_monotonic_increasing
+    )
+    assert q["kpis"]["mejora_vs_curva_pct"][0] == res["mejora_vs_curva_pct"].min()
+    assert q["umbrales"] == meta["nivel_riesgo"]["umbrales"] and q["modelo"]["version"] == 1
+
+
+def test_pagina_rentabilidad_carga(entorno):
+    at = AppTest.from_file(str(PAGINAS / "mpdc_rentabilidad.py"), default_timeout=60).run()
+    assert not at.exception and not at.error
+    assert len(at.metric) == 4 and len(at.dataframe) == 2  # ranking y métricas del backtest
+    at.sidebar.toggle[0].set_value(False)
+    at.sidebar.selectbox[0].set_value("DARIA")
+    at.run()
+    assert not at.exception and set(at.dataframe[0].value["STRATEGY"]) <= {"DARIA 1.6", "DARIA 2.0"}

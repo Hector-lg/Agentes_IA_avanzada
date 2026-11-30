@@ -25,6 +25,10 @@ python -m basecards.modelo.puntuar --corte 202609
 
 # E2 — API del MPDC (documentación interactiva en http://127.0.0.1:8000/docs)
 uvicorn basecards.api.app:app --host 127.0.0.1 --port 8000
+
+# E2 — Tableros: curvas de vintage; riesgo × rentabilidad y calidad del modelo
+streamlit run dashboard/paginas/mpdc_vintage.py
+streamlit run dashboard/paginas/mpdc_rentabilidad.py
 ```
 
 En Linux es igual (`source .venv/bin/activate`). `data/` no se versiona: el CSV y el Parquet
@@ -39,6 +43,7 @@ viven solo en cada máquina.
 | Scoring del corte (`puntuar`): 9 modelos sobre 1,089,833 filas + drivers + 4 Parquet | ~1.5 min |
 | Arranque de la API (verifica el bundle y precalcula 64,245 cohortes) | ~6.6 s |
 | `POST /score-cohorte` por HTTP (mediana de 30 solicitudes; máximo 81 ms) | ~70 ms |
+| Carga de un tablero con el corte, sin caché (la primera vista suma ~6 s de importaciones) | 1.4–3 s |
 
 ## 2. E1 — Ingesta (`src/basecards/ingesta/`, issue #4)
 
@@ -428,3 +433,44 @@ Por HTTP con uvicorn y el champion v1:
 Las pruebas (`tests/modelo/test_modelo_api.py`) comprueban que la API y el scoring de E2 coinciden:
 misma banda, desviación y drivers que `predicciones.parquet`, y mismo ranking que
 `ranking_estrategias.parquet`.
+
+## 8. E2 — Tableros del MPDC (`dashboard/paginas/`, issue #11)
+
+Dos páginas de Streamlit que leen las salidas de E2 con DuckDB, en solo lectura. Las cifras se
+calculan en `src/basecards/modelo/consultas.py`; las páginas solo filtran y dibujan. Hasta que
+exista el portal de la plataforma (E0), cada página corre sola con `streamlit run`. Para el portal,
+cada archivo se puede montar con `st.Page`.
+
+Usan las mismas variables que la API (`FECHA_CORTE`, `DIR_PREDICCIONES`, `DIR_CORTES` y
+`MPDC_DIR_MODELOS`) y el bundle que puntuó el corte, es decir, la versión del evento
+`predicciones_listas`. Si falta el scoring o `predicciones.parquet` tiene el formato anterior, la
+página dice qué comando correr.
+
+| Página | Muestra | Funciones de `consultas` |
+|---|---|---|
+| `mpdc_vintage.py` | % de filas del corte fuera de la banda; una gráfica por cosecha con banda 5–95, q50 y observado; tabla de cohortes fuera de intervalo, con filtros de mes del corte y candidatas a K-01 | `resumen_corte`, `curvas_vintage`, `fuera_de_intervalo` |
+| `mpdc_rentabilidad.py` | mapa NCL esperada contra margen esperado a MOB 12, con los umbrales del nivel de riesgo; ranking de estrategias; cobertura por familia; mejora de la pinball por origen; Spearman y MAPE de M4 | `riesgo_rentabilidad`, `calidad_modelo` |
+
+**Cómo se agregan las cohortes:**
+
+- **Curvas de vintage:** el observado de un grupo es razón de sumas del corte (Σ NCLAMTS /
+  Σ ENRAMTS y Σ OVER30ACCTS / Σ ENRACCTS). q05, q50 y q95 son el promedio de las cohortes
+  ponderado por esa misma exposición. La q50 es la tasa esperada del grupo; la banda es
+  conservadora, porque la del grupo real sería más angosta.
+- **Mapa y ranking:** se pondera por cuentas originadas, así que sin filtros dan lo mismo que
+  `ranking_estrategias.parquet`.
+
+**Con el corte 202609 y el champion v1:**
+
+- **Filas del corte fuera de la banda:** 5.4% en NCL y 7.3% en Over30 (8,191 filas en total).
+  Hay 33 candidatas a K-01 en todos los MOB.
+- **Cobertura de la banda:** 89–91% en el backtest con CQR. En las filas del corte, 94.6% en NCL y
+  92.7% en Over30; en DARIA, 98.9% y 97.6%.
+- **Mapa:** los 44 grupos estrategia × segmento tienen una NCL esperada a MOB 12 entre 6.8% y
+  12.3%. Tres quedan debajo del umbral de riesgo medio y ninguno llega al alto (12.8%). El margen
+  esperado va de −2,454 a −1,187 por cuenta.
+- **Tiempos:** cada consulta tarda de 0.1 a 1 s, y cada página carga el corte en 1.4–3 s sin caché.
+
+`tests/modelo/test_consultas.py` compara las agregaciones contra pandas, el resumen contra el evento
+del scoring y el ranking contra `ranking_estrategias.parquet`. También carga las dos páginas con
+`streamlit.testing`.

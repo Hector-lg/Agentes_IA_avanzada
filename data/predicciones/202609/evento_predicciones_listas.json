@@ -1,0 +1,67 @@
+{
+  "evento": "predicciones_listas",
+  "corte_id": 202609,
+  "version_modelo": 1,
+  "modelo_nombre": "mpdc",
+  "creado": "2026-11-30T05:30:43+00:00",
+  "dictamen_e1": "apto",
+  "archivos": {
+    "predicciones.parquet": {
+      "filas": 2179666,
+      "sha256": "a2cdb31ddde183f4bf3c8f640f10dc6c382f2439dcacbadc58cc61f119b51f39"
+    },
+    "cohortes_horizonte.parquet": {
+      "filas": 64245,
+      "sha256": "f844473eeab073a9f482e7a4c373a79ce3fe021440d0a349192bd646e876db7a"
+    },
+    "ranking_estrategias.parquet": {
+      "filas": 44,
+      "sha256": "3d4ef6dc20185c6b9b3349fa8f76df831f4f49f98ad26954102c3b63adc37092"
+    },
+    "pronostico_over30_3mob.parquet": {
+      "filas": 60678,
+      "sha256": "9bf636b7fcea1afabf0184ed1c1fd03fd7b91bc5302772d6f14ba2ad6ed70cfc"
+    }
+  },
+  "resumen": {
+    "corte": 202609,
+    "version_modelo": 1,
+    "entrenado_hasta": 202608,
+    "indicadores": [
+      "tasa_ncl",
+      "tasa_over30"
+    ],
+    "filas_cohorte_mob": 1089833,
+    "cohortes": 64245,
+    "filas_predicciones": 2179666,
+    "filas_fuera_de_tiempo": 64245,
+    "por_indicador": {
+      "tasa_ncl": {
+        "filas_con_observado": 1089833,
+        "pct_fuera_de_intervalo": 6.53,
+        "filas_nuevas": 64245,
+        "pct_fuera_de_intervalo_filas_nuevas": 5.44,
+        "filas_con_drivers": 64260,
+        "candidatas_k01": 19
+      },
+      "tasa_over30": {
+        "filas_con_observado": 1089833,
+        "pct_fuera_de_intervalo": 6.78,
+        "filas_nuevas": 64245,
+        "pct_fuera_de_intervalo_filas_nuevas": 7.31,
+        "filas_con_drivers": 64256,
+        "candidatas_k01": 14
+      }
+    },
+    "estrategias_rankeadas": 44,
+    "cohortes_pronostico_m4": 60678,
+    "duracion_s": 149.7
+  },
+  "postgres": {
+    "ok": true,
+    "filas": {
+      "predicciones_cohorte": 2179666,
+      "cohortes_horizonte": 64245
+    }
+  }
+}

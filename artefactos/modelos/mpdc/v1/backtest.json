@@ -1,0 +1,260 @@
+{
+  "por_origen": [
+    {
+      "origen": 202602,
+      "evaluado_hasta": 202608,
+      "filas_entrenamiento": 679621,
+      "objetivos": {
+        "tasa_ncl": {
+          "n": 345967,
+          "pinball_q05": 0.0018482342236292332,
+          "pinball_q05_curva": 0.0038394067456799,
+          "pinball_q50": 0.007763110693264046,
+          "pinball_q50_curva": 0.025368664979503155,
+          "pinball_q95": 0.002542702179890967,
+          "pinball_q95_curva": 0.012973576950988828,
+          "pinball_q50_arbol": 0.01044888294356247,
+          "mae": 0.015526221386528092,
+          "rmse": 0.031074137507565082,
+          "mae_curva": 0.05073732995900631,
+          "mae_arbol": 0.02089776588712494,
+          "cobertura_cruda": 0.8690626562649039,
+          "cobertura_cruda_ponderada": 0.8576919492156514
+        },
+        "tasa_over30": {
+          "n": 345967,
+          "pinball_q05": 0.0028016036910766384,
+          "pinball_q05_curva": 0.00706331950880993,
+          "pinball_q50": 0.012574300568899724,
+          "pinball_q50_curva": 0.034830013198052956,
+          "pinball_q95": 0.0037683321174798905,
+          "pinball_q95_curva": 0.01224940533692633,
+          "pinball_q50_arbol": 0.017445306864613597,
+          "mae": 0.02514860113779945,
+          "rmse": 0.03789653845024404,
+          "mae_curva": 0.06966002639610591,
+          "mae_arbol": 0.03489061372922719,
+          "cobertura_cruda": 0.8708894200891992,
+          "cobertura_cruda_ponderada": 0.8608449068896503
+        },
+        "margen_por_cuenta": {
+          "n": 345967,
+          "pinball_q05": 25.766413135537665,
+          "pinball_q05_curva": 168.17492300535744,
+          "pinball_q50": 89.6264152516413,
+          "pinball_q50_curva": 293.624815312973,
+          "pinball_q95": 23.479108886890103,
+          "pinball_q95_curva": 41.78878280976448,
+          "pinball_q50_arbol": 189.8129020409007,
+          "mae": 179.2528305032826,
+          "rmse": 485.5085396963263,
+          "mae_curva": 587.249630625946,
+          "mae_arbol": 379.6258040818014,
+          "cobertura_cruda": 0.8664092240011331,
+          "cobertura_cruda_ponderada": 0.8547511622636242,
+          "spearman_estrategia_segmento": 0.9890063424947145
+        }
+      },
+      "m4": {
+        "n": 134918,
+        "mae": 0.01202917757648794,
+        "wape_pct": 6.064934744361279,
+        "mape_celda_pct": 8.098248958401795,
+        "mape_agregado_pct": 2.3681367355637124
+      },
+      "duracion_s": 692.3
+    },
+    {
+      "origen": 202511,
+      "evaluado_hasta": 202605,
+      "filas_entrenamiento": 532915,
+      "objetivos": {
+        "tasa_ncl": {
+          "n": 310971,
+          "pinball_q05": 0.0018063486088420995,
+          "pinball_q05_curva": 0.0036032910616662014,
+          "pinball_q50": 0.008408984794078327,
+          "pinball_q50_curva": 0.024205140815123524,
+          "pinball_q95": 0.0037838386582879904,
+          "pinball_q95_curva": 0.012535564381522426,
+          "pinball_q50_arbol": 0.009910908000872725,
+          "mae": 0.016817969588156654,
+          "rmse": 0.03280890792990015,
+          "mae_curva": 0.04841028163024705,
+          "mae_arbol": 0.01982181600174545,
+          "cobertura_cruda": 0.7896749214556984,
+          "cobertura_cruda_ponderada": 0.7574488416639883
+        },
+        "tasa_over30": {
+          "n": 310971,
+          "pinball_q05": 0.0027075585499484606,
+          "pinball_q05_curva": 0.006764384677835173,
+          "pinball_q50": 0.011915238314462688,
+          "pinball_q50_curva": 0.03428331678442532,
+          "pinball_q95": 0.003309948170555995,
+          "pinball_q95_curva": 0.012158655159435464,
+          "pinball_q50_arbol": 0.016668483073527477,
+          "mae": 0.023830476628925377,
+          "rmse": 0.03596291249702676,
+          "mae_curva": 0.06856663356885064,
+          "mae_arbol": 0.033336966147054954,
+          "cobertura_cruda": 0.865424750217866,
+          "cobertura_cruda_ponderada": 0.8632185014526069
+        },
+        "margen_por_cuenta": {
+          "n": 310971,
+          "pinball_q05": 25.538254383239344,
+          "pinball_q05_curva": 162.50803762122814,
+          "pinball_q50": 86.62482849638535,
+          "pinball_q50_curva": 280.83325169709826,
+          "pinball_q95": 22.175942226959304,
+          "pinball_q95_curva": 39.677119298332705,
+          "pinball_q50_arbol": 178.352620775661,
+          "mae": 173.2496569927707,
+          "rmse": 489.234396700923,
+          "mae_curva": 561.6665033941965,
+          "mae_arbol": 356.705241551322,
+          "cobertura_cruda": 0.8582150747175782,
+          "cobertura_cruda_ponderada": 0.8434765694868223,
+          "spearman_estrategia_segmento": 0.9869652406417113
+        }
+      },
+      "m4": {
+        "n": 116916,
+        "mae": 0.012670356657792255,
+        "wape_pct": 6.607393740853149,
+        "mape_celda_pct": 8.423961596246272,
+        "mape_agregado_pct": 1.527473588482532
+      },
+      "duracion_s": 443.5
+    },
+    {
+      "origen": 202508,
+      "evaluado_hasta": 202602,
+      "filas_entrenamiento": 404075,
+      "objetivos": {
+        "tasa_ncl": {
+          "n": 275546,
+          "pinball_q05": 0.001494654342263282,
+          "pinball_q05_curva": 0.003196500407360607,
+          "pinball_q50": 0.005666037870392694,
+          "pinball_q50_curva": 0.021656461902928963,
+          "pinball_q95": 0.0017930698923986279,
+          "pinball_q95_curva": 0.01111440319901283,
+          "pinball_q50_arbol": 0.00852538668990555,
+          "mae": 0.011332075740785388,
+          "rmse": 0.024262663879784964,
+          "mae_curva": 0.043312923805857925,
+          "mae_arbol": 0.0170507733798111,
+          "cobertura_cruda": 0.8744928251544207,
+          "cobertura_cruda_ponderada": 0.850423009400786
+        },
+        "tasa_over30": {
+          "n": 275546,
+          "pinball_q05": 0.0026474659634237382,
+          "pinball_q05_curva": 0.006492420033983482,
+          "pinball_q50": 0.010978928188527122,
+          "pinball_q50_curva": 0.034283294282608276,
+          "pinball_q95": 0.0029500948584873705,
+          "pinball_q95_curva": 0.012307124021890315,
+          "pinball_q50_arbol": 0.016044787649308816,
+          "mae": 0.021957856377054243,
+          "rmse": 0.03396914291323487,
+          "mae_curva": 0.06856658856521655,
+          "mae_arbol": 0.03208957529861763,
+          "cobertura_cruda": 0.8769388777191467,
+          "cobertura_cruda_ponderada": 0.8709813316104547
+        },
+        "margen_por_cuenta": {
+          "n": 275546,
+          "pinball_q05": 25.02767165082606,
+          "pinball_q05_curva": 159.7657533063411,
+          "pinball_q50": 81.76598583510687,
+          "pinball_q50_curva": 268.96348534472384,
+          "pinball_q95": 21.423096770572702,
+          "pinball_q95_curva": 37.59308070903835,
+          "pinball_q50_arbol": 165.2367917704139,
+          "mae": 163.53197167021375,
+          "rmse": 472.1736944033176,
+          "mae_curva": 537.9269706894477,
+          "mae_arbol": 330.4735835408278,
+          "cobertura_cruda": 0.8595951311214824,
+          "cobertura_cruda_ponderada": 0.8401388637706884,
+          "spearman_estrategia_segmento": 0.991644385026738
+        }
+      },
+      "m4": {
+        "n": 99125,
+        "mae": 0.013647335329594446,
+        "wape_pct": 7.529241975097032,
+        "mape_celda_pct": 9.694099402221552,
+        "mape_agregado_pct": 1.6241354684656966
+      },
+      "duracion_s": 271.5
+    },
+    {
+      "origen": 202505,
+      "evaluado_hasta": 202511,
+      "filas_entrenamiento": 292851,
+      "objetivos": {
+        "tasa_ncl": {
+          "n": 240064,
+          "pinball_q05": 0.0015406201619893622,
+          "pinball_q05_curva": 0.002969843758417441,
+          "pinball_q50": 0.005189982862437886,
+          "pinball_q50_curva": 0.0207751379670202,
+          "pinball_q95": 0.0014644590844952615,
+          "pinball_q95_curva": 0.011058643348878565,
+          "pinball_q50_arbol": 0.0077548923757365116,
+          "mae": 0.010379965724875772,
+          "rmse": 0.022032291270636797,
+          "mae_curva": 0.0415502759340404,
+          "mae_arbol": 0.015509784751473023,
+          "cobertura_cruda": 0.8921121034390829,
+          "cobertura_cruda_ponderada": 0.8648874461258818
+        },
+        "tasa_over30": {
+          "n": 240064,
+          "pinball_q05": 0.0026624484194945944,
+          "pinball_q05_curva": 0.006225246874908454,
+          "pinball_q50": 0.010742009189407637,
+          "pinball_q50_curva": 0.03467027064651986,
+          "pinball_q95": 0.003040488731021513,
+          "pinball_q95_curva": 0.01277133520642776,
+          "pinball_q50_arbol": 0.015416947432303476,
+          "mae": 0.021484018378815275,
+          "rmse": 0.03387604035522304,
+          "mae_curva": 0.06934054129303972,
+          "mae_arbol": 0.030833894864606953,
+          "cobertura_cruda": 0.8758914289522793,
+          "cobertura_cruda_ponderada": 0.8607189613743017
+        },
+        "margen_por_cuenta": {
+          "n": 240064,
+          "pinball_q05": 27.356145600515983,
+          "pinball_q05_curva": 158.91533453759513,
+          "pinball_q50": 78.42508037313729,
+          "pinball_q50_curva": 254.65583099583415,
+          "pinball_q95": 20.217894929898538,
+          "pinball_q95_curva": 35.116851469230504,
+          "pinball_q50_arbol": 151.27799975096022,
+          "mae": 156.85016074627458,
+          "rmse": 458.2506532894464,
+          "mae_curva": 509.3116619916683,
+          "mae_arbol": 302.55599950192044,
+          "cobertura_cruda": 0.8483612703279125,
+          "cobertura_cruda_ponderada": 0.8241150447245309,
+          "spearman_estrategia_segmento": 0.9986631016042782
+        }
+      },
+      "m4": {
+        "n": 80374,
+        "mae": 0.015090972218518748,
+        "wape_pct": 9.04895459176913,
+        "mape_celda_pct": 11.698106177630024,
+        "mape_agregado_pct": 1.2753296809444894
+      },
+      "duracion_s": 187.0
+    }
+  ]
+}

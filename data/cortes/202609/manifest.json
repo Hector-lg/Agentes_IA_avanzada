@@ -1,0 +1,122 @@
+{
+  "corte": 202609,
+  "creado": "2026-11-26T23:37:41+00:00",
+  "version_basecards": "0.1.0",
+  "fuente": {
+    "archivo": "base_cards_sintetica.csv",
+    "bytes": 193478454,
+    "sha256": "7f52a02f2a0b81debf40d0af1c69125fae7075acff68257f1e0a6b85e30ab20b"
+  },
+  "parquet": {
+    "ruta": "base_cards.parquet",
+    "bytes": 37343814,
+    "sha256": "3927f8a19e9ca3badb39953359e607f2c0881e16d623af23e33f01877926c3ad",
+    "compresion": "zstd"
+  },
+  "filas": 1089833,
+  "columnas": [
+    "VINTAGE",
+    "MOB",
+    "STRATEGY",
+    "STRATEGY_SEGMENT",
+    "PRODUCT",
+    "CHANNEL",
+    "AGE_TAG",
+    "SCORE_TAG",
+    "ACCOUNTS",
+    "CREDITLINESAMTS",
+    "ENRACCTS",
+    "OVER30ACCTS",
+    "OVER30AMTS",
+    "GCLAMTS",
+    "NCLAMTS",
+    "RECOVERYAMTS",
+    "ENRAMTS",
+    "REVENUE",
+    "EXPENSES_ACQ",
+    "EXPENSES_ECM_VAR",
+    "EXPENSES_ECM_FIX",
+    "EXPENSES_TOTAL"
+  ],
+  "columnas_extra_descartadas": [],
+  "tipos": {
+    "VINTAGE": "int32",
+    "MOB": "int32",
+    "STRATEGY": "category",
+    "STRATEGY_SEGMENT": "category",
+    "PRODUCT": "category",
+    "CHANNEL": "category",
+    "AGE_TAG": "category",
+    "SCORE_TAG": "category",
+    "ACCOUNTS": "int64",
+    "CREDITLINESAMTS": "int64",
+    "ENRACCTS": "int64",
+    "OVER30ACCTS": "int64",
+    "OVER30AMTS": "float64",
+    "GCLAMTS": "float64",
+    "NCLAMTS": "float64",
+    "RECOVERYAMTS": "float64",
+    "ENRAMTS": "float64",
+    "REVENUE": "float64",
+    "EXPENSES_ACQ": "float64",
+    "EXPENSES_ECM_VAR": "float64",
+    "EXPENSES_ECM_FIX": "float64",
+    "EXPENSES_TOTAL": "float64"
+  },
+  "n01_filas_normalizadas": 194376,
+  "valores_no_numericos": {},
+  "cohortes": 64245,
+  "vintage": [
+    202401,
+    202609
+  ],
+  "mob": [
+    0,
+    32
+  ],
+  "perf_month_max": 202609,
+  "series_acumuladas": {
+    "OVER30ACCTS": {
+      "fraccion_decrece": 0.0,
+      "acumulada": true
+    },
+    "OVER30AMTS": {
+      "fraccion_decrece": 0.0,
+      "acumulada": true
+    },
+    "GCLAMTS": {
+      "fraccion_decrece": 0.0,
+      "acumulada": true
+    },
+    "NCLAMTS": {
+      "fraccion_decrece": 0.0,
+      "acumulada": true
+    },
+    "RECOVERYAMTS": {
+      "fraccion_decrece": 0.0,
+      "acumulada": true
+    },
+    "REVENUE": {
+      "fraccion_decrece": 0.0,
+      "acumulada": true
+    }
+  },
+  "config_acumulado": true,
+  "avisos": [],
+  "validacion": {
+    "dictamen": "apto",
+    "reglas_disparadas": [
+      "C-02",
+      "N-01",
+      "P-03",
+      "P-05",
+      "P-06",
+      "R-09",
+      "R-10",
+      "R-11"
+    ],
+    "archivo_hallazgos": "hallazgos_e1.json",
+    "duracion_s": 80.73
+  },
+  "duracion_s": 85.82
+}

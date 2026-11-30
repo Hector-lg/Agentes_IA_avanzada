@@ -29,6 +29,9 @@ uvicorn basecards.api.app:app --host 127.0.0.1 --port 8000
 # E2 — Tableros: curvas de vintage; riesgo × rentabilidad y calidad del modelo
 streamlit run dashboard/paginas/mpdc_vintage.py
 streamlit run dashboard/paginas/mpdc_rentabilidad.py
+
+# E1 → E2 → E3 de una vez (en Docker: make demo, con Postgres y Redis)
+python -m basecards.modelo.demo --corte 202609
 ```
 
 En Linux es igual (`source .venv/bin/activate`). `data/` no se versiona: el CSV y el Parquet
@@ -475,3 +478,82 @@ página dice qué comando correr.
 `tests/modelo/test_consultas.py` compara las agregaciones contra pandas, el resumen contra el evento
 del scoring y el ranking contra `ranking_estrategias.parquet`. También carga las dos páginas con
 `streamlit.testing`.
+
+## 9. E2 — Integración con la plataforma, despliegue y KPIs (issue #12)
+
+### 9.1 Transporte a Postgres y Redis (`persistencia.py`)
+
+Los Parquet y `evento_predicciones_listas.json` siguen siendo el contrato; esto agrega el transporte
+de la plataforma. `python -m basecards.modelo.puntuar` lo activa solo si las variables están en el
+entorno, como en Docker Compose (`--sin-transporte` lo apaga). Si algo falla, el scoring sigue y la
+salida lo reporta sin el texto del error, que va al log.
+
+| Variable | Qué hace |
+|---|---|
+| `APP_DB_URL` (rol `bc_app`) | Copia las predicciones a la tabla `predicciones_cohorte` y la banda al MOB 12 a `cohortes_horizonte`, ambas con columna `corte`, y recrea la vista `ranking_estrategias`. Reescribir un corte no duplica filas: borra y copia en una sola transacción. |
+| `REDIS_URL` | Publica `predicciones_listas(corte_id, version_modelo)` en el stream `basecards:eventos` (XADD, últimos 1,000 eventos). E3 lo consume con `persistencia.leer_eventos`. |
+
+- **Nombres de columna:** son los del contrato, así que en SQL van entre comillas
+  (`SELECT "STRATEGY", q50 FROM predicciones_cohorte WHERE corte = 202609`).
+- **Fuente del Agente de Soporte:** con `fuente: postgres` en `config/predicciones.yaml`, lee la tabla
+  con `APP_DB_URL`.
+- **Tiempos con el corte 202609** (PostgreSQL 16 local): la copia de 2,179,666 predicciones y 64,245
+  cohortes tarda ~64 s, y la vista devuelve los 44 grupos en 0.09 s.
+
+### 9.2 Identidad en la API
+
+Las rutas del MPDC, salvo `/salud`, exigen el JWT de Keycloak con un rol de la plataforma
+(`analista`, `dueno_datos`, `lider_riesgo`, `admin` o `auditor`), con la misma validación que el
+Copiloto (`basecards.api.auth.obtener_contexto`). Sin token o con un token vencido responden 401, y
+sin rol, 403.
+
+### 9.3 Despliegue con Docker Compose
+
+```powershell
+Copy-Item .env.example .env      # y cambiar los secretos
+make up                          # o: docker compose -f docker-compose.yml -f compose.gpu.yaml up -d
+# El corte y el champion viven en la máquina; los contenedores montan data/ y artefactos/
+python -m basecards.ingesta --csv <ruta>\base_cards_sintetica.csv --corte 202609 --validar
+python -m basecards.modelo.entrenar --corte 202609
+make demo                        # o: docker compose -f docker-compose.yml --profile e2 run --rm mpdc
+```
+
+- **Servicio `api`:** monta `config/`, `data/` y `artefactos/` en solo lectura, así que al arrancar
+  carga el MPDC y expone sus rutas junto a `/health` y `/copiloto/preguntar`.
+- **Servicio `mpdc` (perfil `e2`):** corre `basecards.modelo.demo` en la red interna, donde están
+  Postgres y Redis. Recorre E1 (dictamen del corte), E2 (scoring con transporte) y E3 (toma el
+  evento de Redis y corre K-01 sobre las predicciones de Postgres).
+- **Sin Docker:** `python -m basecards.modelo.demo` hace lo mismo con Parquet y JSON.
+
+Probado aquí: el compose valida con `docker compose config`, y la demo con el corte 202609 contra un
+PostgreSQL 16 local da dictamen apto, 2,179,666 predicciones en Postgres y 24 hallazgos K-01 leídos de ahí (21 de severidad media, 2 alta y 1 crítica, los mismos que con el Parquet) en ~4 min. El stream de Redis se probó con un cliente falso; con el
+Redis de Docker queda por correr `make demo`.
+
+### 9.4 KPIs del MPDC para la demo
+
+Champion v1, entrenado con PERF_MONTH ≤ 202608 (1,025,588 filas y 62,471 cohortes). Son los KPIs
+del PRD §12.1, medidos en el backtest fuera de tiempo (4 orígenes: 202505, 202508, 202511 y 202602)
+y registrados en MLflow. Las metas son las del Manual §5.3.
+
+| KPI | Tasa NCL | Tasa Over30 | Margen por cuenta | Meta |
+|---|---|---|---|---|
+| Pérdida pinball q05 / q50 / q95 | 0.0017 / 0.0068 / 0.0024 | 0.0027 / 0.0116 / 0.0033 | 25.9 / 84.1 / 21.8 | — |
+| Pinball q50 de la curva promedio / del árbol | 0.0230 / 0.0092 | 0.0345 / 0.0164 | 274.5 / 171.2 | superarlos |
+| Mejora de la pinball q50 contra curva / árbol | **70.6% / 26.2%** | **66.5% / 29.5%** | **69.4% / 50.9%** | > 0 |
+| MAE / RMSE ponderados | 0.0135 / 0.0275 | 0.0231 / 0.0354 | 168.2 / 476.3 | — |
+| MAE de la curva / del árbol | 0.0460 / 0.0183 | 0.0690 / 0.0328 | 549.0 / 342.3 | superarlos |
+| Cobertura 5–95 cruda → con CQR | 85.6% → **89.7%** | 87.2% → **89.9%** | 85.8% → **89.9%** | 90% ± 5 pp |
+| Cobertura CQR DARIA / Recalibration | 88.8% / 89.8% | 90.7% / 90.0% | 90.9% / 89.9% | 90% ± 5 pp |
+| Cobertura en las filas del corte (fuera de tiempo real) | 94.6% | 92.7% | — | 90% ± 5 pp |
+| Spearman del ranking estrategia × segmento | — | — | **0.992** | — |
+
+| KPI de M4 (Over30 a 3 MOB) | Resultado | Meta |
+|---|---|---|
+| MAPE agregado por estrategia × cosecha × MOB | **1.7%** | ≤ 15% |
+| MAPE por celda / WAPE | 9.5% / 7.3% | — |
+
+- **Cobertura y baselines:** el MPDC supera a los dos baselines en los 3 indicadores y en los 4
+  orígenes. La cobertura con CQR queda dentro de la meta en las dos familias.
+- **Filas del corte:** la banda cubre algo más que el 90% nominal, pero sigue dentro de la meta.
+- **Operación:** el scoring del corte tarda ~1.5 min (~2 min con Postgres), `POST /score-cohorte`
+  responde en ~70 ms y los tableros cargan el corte en 1.4–3 s.

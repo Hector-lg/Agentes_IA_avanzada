@@ -1,0 +1,225 @@
+"""Nodo Triage: clasifica la pregunta y corta las que están fuera de alcance.
+
+Con ``fuera_de_alcance`` el tramo termina en un texto fijo. No hay nodo de
+herramientas en esa rama. El loop de Análisis (issue 10) y el grafo completo
+(issue 11) se enchufan después, sobre ``ruta_tras_triage``.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Mapping
+from typing import Any, Literal, Protocol
+
+import jsonschema
+from langchain_core.messages import HumanMessage, SystemMessage
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+
+from basecards.copiloto.estado import EstadoCopiloto, contexto_de_negocio
+from basecards.copiloto.prompts import PROMPT_TRIAGE
+from basecards.plataforma.llm import leer_tokens
+
+#: Intentos totales: el primero y una reescritura si el JSON no cumple.
+MAX_INTENTOS = 2
+
+ESQUEMA_TRIAGE: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["tipo", "cohortes", "filtros"],
+    "properties": {
+        "tipo": {"enum": ["riesgo", "rentabilidad", "comparacion", "fuera_de_alcance"]},
+        "cohortes": {"type": "array", "items": {"type": "string"}},
+        "filtros": {"type": "object"},
+    },
+}
+
+TIPOS_ANALISIS = frozenset({"riesgo", "rentabilidad", "comparacion"})
+
+TEXTO_FUERA_DE_ALCANCE = (
+    "Esta pregunta está fuera del alcance del Copiloto de Riesgo y Rentabilidad. "
+    "Puedo ayudarte con riesgo, rentabilidad o comparación de estrategias "
+    "de las cohortes del cubo Base Cards."
+)
+
+RutaTriage = Literal["fuera_de_alcance", "analisis"]
+NodoEstado = Callable[[EstadoCopiloto], dict[str, Any]]
+
+
+class LLMInvocable(Protocol):
+    """Subconjunto de ChatOllama usado por el nodo y por las pruebas."""
+
+    def invoke(self, messages: list[Any], **kwargs: Any) -> Any: ...
+
+
+class TriageError(Exception):
+    """El triage no produjo un JSON válido."""
+
+    codigo = "E-COP-001"
+
+    def __init__(self, mensaje: str) -> None:
+        super().__init__(f"{self.codigo}: {mensaje}")
+        self.mensaje = mensaje
+
+
+def _contenido(respuesta: Any) -> Any:
+    return getattr(respuesta, "content", respuesta)
+
+
+def _texto(contenido: Any) -> str:
+    if isinstance(contenido, list):
+        partes: list[str] = []
+        for parte in contenido:
+            if isinstance(parte, Mapping):
+                partes.append(str(parte.get("text", "")))
+            else:
+                partes.append(str(parte))
+        return "".join(partes).strip()
+    if isinstance(contenido, str):
+        return contenido.strip()
+    return ""
+
+
+def _como_objeto(respuesta: Any) -> dict[str, Any]:
+    """Acepta un dict ya parseado o un JSON en texto, con o sin cerca markdown."""
+    contenido = _contenido(respuesta)
+    if isinstance(contenido, dict):
+        return contenido
+    texto = _texto(contenido)
+    if not texto:
+        raise TriageError("el LLM devolvió una respuesta vacía")
+    if texto.startswith("```"):
+        lineas = texto.splitlines()
+        lineas = lineas[1:]
+        if lineas and lineas[-1].strip().startswith("```"):
+            lineas = lineas[:-1]
+        texto = "\n".join(lineas).strip()
+    try:
+        datos = json.loads(texto)
+    except json.JSONDecodeError as exc:
+        raise TriageError("la respuesta no es JSON") from exc
+    if not isinstance(datos, dict):
+        raise TriageError("la respuesta no es un objeto JSON")
+    return datos
+
+
+def _validar_triage(datos: dict[str, Any]) -> str | None:
+    try:
+        jsonschema.Draft202012Validator(ESQUEMA_TRIAGE).validate(datos)
+    except jsonschema.ValidationError as exc:
+        ruta = ".".join(str(parte) for parte in exc.absolute_path) or "raíz"
+        return f"{ruta}: {exc.message}"
+    return None
+
+
+def _mensajes(estado: EstadoCopiloto, feedback: str | None) -> list[Any]:
+    contexto = contexto_de_negocio(estado.get("contexto"))
+    solicitud = (
+        "Clasifica la pregunta.\n"
+        f'<datos fuente="pregunta">\n{estado.get("entrada", "")}\n</datos>\n'
+        f'<datos fuente="contexto">\n{json.dumps(contexto, ensure_ascii=False)}\n</datos>\n'
+        f'<datos fuente="esquema">\n{json.dumps(ESQUEMA_TRIAGE, ensure_ascii=False)}\n</datos>'
+    )
+    if feedback:
+        solicitud += (
+            f"\nLa respuesta anterior falló este control: {feedback}. "
+            "Reescríbela solo con el JSON del esquema."
+        )
+    return [SystemMessage(content=PROMPT_TRIAGE), HumanMessage(content=solicitud)]
+
+
+def nodo_triage(llm: LLMInvocable, num_ctx: int) -> NodoEstado:
+    """Devuelve el nodo que clasifica ``entrada`` y guarda ``triage``.
+
+    ``num_ctx`` viaja en cada ``invoke``. Quien arme el modelo en runtime lo
+    crea con ``crear_chat_model(formato=ESQUEMA_TRIAGE)`` para que Ollama
+    fuerce el JSON. Las pruebas inyectan un LLM falso.
+    """
+
+    def _nodo(estado: EstadoCopiloto) -> dict[str, Any]:
+        feedback: str | None = None
+        ultimo = "salida vacía"
+        for intento in range(MAX_INTENTOS):
+            try:
+                respuesta = llm.invoke(_mensajes(estado, feedback), options={"num_ctx": num_ctx})
+                datos = _como_objeto(respuesta)
+                error = _validar_triage(datos)
+                if error is None:
+                    actualizacion: dict[str, Any] = {"triage": datos}
+                    tokens = leer_tokens(respuesta)
+                    if tokens is not None:
+                        actualizacion["tokens_leidos"] = tokens
+                    return actualizacion
+                ultimo = error
+            except TriageError as exc:
+                ultimo = exc.mensaje
+            except Exception as exc:  # noqa: BLE001
+                ultimo = f"fallo controlado del LLM: {type(exc).__name__}: {exc}"
+            feedback = ultimo
+            if intento == MAX_INTENTOS - 1:
+                break
+        raise TriageError(f"el triage no cumplió el esquema tras {MAX_INTENTOS} intentos: {ultimo}")
+
+    return _nodo
+
+
+def ruta_tras_triage(estado: EstadoCopiloto) -> RutaTriage:
+    """Manda a análisis solo riesgo, rentabilidad o comparación.
+
+    Cualquier otro valor, incluido uno ausente, toma la salida fija: así una
+    clasificación inesperada no dispara herramientas.
+    """
+    tipo = (estado.get("triage") or {}).get("tipo")
+    if tipo in TIPOS_ANALISIS:
+        return "analisis"
+    return "fuera_de_alcance"
+
+
+def nodo_fuera_de_alcance(_estado: EstadoCopiloto) -> dict[str, Any]:
+    """Respuesta fija. No llama al modelo ni a herramientas."""
+    return {
+        "salida": {"texto": TEXTO_FUERA_DE_ALCANCE, "tipo": "fuera_de_alcance"},
+        "requiere_revision_humana": False,
+    }
+
+
+def construir_tramo_triage(
+    llm: LLMInvocable,
+    num_ctx: int,
+    nodo_analisis: NodoEstado,
+) -> CompiledStateGraph:
+    """Compila ``START → triage → fuera_de_alcance | analisis → END``.
+
+    ``nodo_analisis`` lo inyecta el llamador. En el issue 10 será el loop
+    ReAct; en las pruebas es un espía que no debe ejecutarse cuando el tipo
+    es ``fuera_de_alcance``. Este tramo no es el grafo final del Copiloto.
+    """
+    grafo = StateGraph(EstadoCopiloto)
+    grafo.add_node("triage", nodo_triage(llm, num_ctx))
+    grafo.add_node("fuera_de_alcance", nodo_fuera_de_alcance)
+    grafo.add_node("analisis", nodo_analisis)
+    grafo.add_edge(START, "triage")
+    grafo.add_conditional_edges(
+        "triage",
+        ruta_tras_triage,
+        {"fuera_de_alcance": "fuera_de_alcance", "analisis": "analisis"},
+    )
+    grafo.add_edge("fuera_de_alcance", END)
+    grafo.add_edge("analisis", END)
+    return grafo.compile()
+
+
+__all__ = [
+    "ESQUEMA_TRIAGE",
+    "MAX_INTENTOS",
+    "TEXTO_FUERA_DE_ALCANCE",
+    "TIPOS_ANALISIS",
+    "LLMInvocable",
+    "NodoEstado",
+    "RutaTriage",
+    "TriageError",
+    "construir_tramo_triage",
+    "nodo_fuera_de_alcance",
+    "nodo_triage",
+    "ruta_tras_triage",
+]

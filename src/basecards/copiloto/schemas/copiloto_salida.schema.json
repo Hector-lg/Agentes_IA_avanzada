@@ -1,0 +1,60 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "nivel_riesgo",
+    "rentabilidad_esperada",
+    "confianza",
+    "evidencia",
+    "drivers",
+    "accion_sugerida",
+    "borrador_memo",
+    "requiere_revision_humana"
+  ],
+  "properties": {
+    "nivel_riesgo": {
+      "enum": ["bajo", "medio", "alto", "critico"]
+    },
+    "rentabilidad_esperada": {
+      "anyOf": [
+        {"type": "number"},
+        {"type": "string", "minLength": 1}
+      ]
+    },
+    "confianza": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "evidencia": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["herramienta", "cifra", "llamada_id"],
+        "properties": {
+          "herramienta": {"type": "string", "minLength": 1},
+          "cifra": {"type": "string", "minLength": 1},
+          "llamada_id": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "drivers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["feature", "contribucion"],
+        "properties": {
+          "feature": {"type": "string", "minLength": 1},
+          "contribucion": {"type": "number"}
+        }
+      }
+    },
+    "accion_sugerida": {
+      "enum": ["escalar", "recortar", "ajustar", "monitorear"]
+    },
+    "borrador_memo": {"type": "string", "minLength": 1},
+    "requiere_revision_humana": {"type": "boolean"}
+  }
+}

@@ -5,6 +5,10 @@ filtro_exposicion:
   columna: ENRACCTS
   min: 200
 
+# Columnas que el cubo entrega por mes; se acumulan hasta el MOB reportado.
+acumulados:
+  - EXPENSES_TOTAL
+
 metricas:
   tasa_over30:
     descripcion: "Cuentas en Over30 entre cuentas con saldo"

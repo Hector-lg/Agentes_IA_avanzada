@@ -1,0 +1,33 @@
+---
+name: rentabilidad
+description: Genera la presentación de rentabilidad de tarjetas (margen por cuenta por
+  estrategia, riesgo contra rentabilidad y ranking de segmentos). Úsala cuando el
+  analista pida margen, rentabilidad o qué estrategias y segmentos escalar o recortar.
+allowed-tools: paquete_validar metricas_calcular graficas_generar pptx_ensamblar
+  documento_verificar_cifras documento_convertir documento_miniaturas
+salidas: [pptx, pdf]
+---
+# Rentabilidad
+
+## Fuentes de verdad
+- Columnas, tipos, catálogos y reglas del paquete: `schema.json`.
+- Fórmulas y formatos: `metrics.yaml`.
+- Gráfica, tablas, orden y MOB de comparación: `charts.yaml`.
+- Branding, layouts y estilos: `config/branding/banamex.yaml` y `template.pptx`.
+- Si `paquete_validar` detecta campos o catálogos nuevos, propón un borrador con
+  `skill_proponer_borrador`; no edites la skill aprobada.
+
+## Secciones (en este orden)
+1. Portada — título y fecha de corte, sin métricas.
+2. Resumen — margen por cuenta de la cartera y la estrategia que más y menos aporta.
+3. Margen por estrategia — gráfica `margen_estrategia`.
+4. Riesgo×rentabilidad — tabla `riesgo_rentabilidad`.
+5. Ranking de segmentos — tabla `ranking_segmentos`.
+6. Drivers — qué explica el margen (ingreso, pérdida neta, gasto) y qué acción sigue.
+
+## Reglas de redacción
+- **Action titles obligatorios:** cada título de una diapositiva de contenido es una oración completa que resume el hallazgo.
+- **Densidad ejecutiva:** máximo 1 gráfica o 1 tabla por diapositiva y máximo 4 viñetas de 40 palabras o menos.
+- **Cero números literales:** toda cifra va con marcadores `{{m.<metrica>.<cohorte>.<mob>|<formato>}}`.
+- Las comparaciones se hacen en MOB 12 y solo con cosechas que ya llegaron a ese MOB.
+- El margen ya descuenta la pérdida neta: no vuelvas a restar riesgo al interpretarlo.

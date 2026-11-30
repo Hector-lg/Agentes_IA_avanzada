@@ -19,6 +19,8 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send, interrupt
 
+from basecards.herramientas.cifras import cifras_esperadas
+from basecards.herramientas.pptx_ensamblar import leer_secciones_skill
 from basecards.presentaciones.nodos.redactar import RedaccionError, redactar_seccion
 
 
@@ -43,6 +45,7 @@ class GraphState(TypedDict, total=False):
 
     skill: dict[str, Any] | str
     cohorte: str
+    corte: str | None
     mob_min: int
     mob_max: int
     datos: str | None
@@ -81,8 +84,8 @@ class PresentacionesDependencies:
     """Contratos de las herramientas usadas por el grafo.
 
     Todas las funciones reciben las mismas firmas públicas que las herramientas
-    de ``basecards.herramientas``. ``graficas_generar`` todavía no existe en la
-    capa base, por lo que se inyecta explícitamente.
+    de ``basecards.herramientas``. Las dependencias se inyectan para probar el
+    flujo con mocks y para que el LLM no controle el enrutamiento.
     """
 
     skill_validar: Tool
@@ -230,7 +233,11 @@ def _secciones_para_redactar(state: GraphState) -> list[dict[str, Any]]:
 
 
 def _route_graficas(state: GraphState) -> list[Send]:
-    ids = ("volumen_cosecha", "curvas_over30", "curvas_ncl", "fuera_intervalo")
+    ids = [
+        seccion.recurso
+        for seccion in leer_secciones_skill(_skill_path(state["skill"]))
+        if seccion.tipo == "recurso"
+    ]
     return [
         Send(
             "generar_grafica",
@@ -240,6 +247,8 @@ def _route_graficas(state: GraphState) -> list[Send]:
                 "cohorte": state.get("cohorte"),
                 "metricas": state.get("metricas", {}),
                 "datos": state.get("datos"),
+                "tabla": state.get("tabla"),
+                "ruta_pptx": state.get("ruta_pptx"),
             },
         )
         for grafica_id in ids
@@ -271,27 +280,32 @@ def _section_id_from_location(ubicacion: str, secciones: list[dict[str, Any]]) -
     return None
 
 
-def _contenido_desde_redaccion(
-    redactadas: list[dict[str, Any]],
-    cohorte: str,
-) -> dict[str, dict[str, Any]]:
-    ultimas: dict[str, dict[str, Any]] = {}
-    for item in redactadas:
-        identificador = item.get("id")
-        if identificador:
-            ultimas[str(identificador)] = item
+def _corte(state: GraphState) -> str | None:
+    cohorte = state["cohorte"]
+    return state.get("corte") or (None if cohorte == "todas" else cohorte)
+
+
+def _contenido_desde_redaccion(state: GraphState) -> dict[str, dict[str, Any]]:
+    ultimas: dict[str, str] = {}
+    for item in state.get("secciones_redactadas", []):
+        if item.get("id"):
+            ultimas[str(item["id"])] = str(item.get("texto", "")).strip()
 
     contenido: dict[str, dict[str, Any]] = {}
-    for identificador, item in ultimas.items():
-        texto = str(item.get("texto", "")).strip()
-        if identificador == "portada":
-            contenido[identificador] = {"titulo": texto, "subtitulo": f"Corte {cohorte}"}
-        elif identificador == "resumen_ejecutivo":
-            contenido[identificador] = {"titulo": "Resumen ejecutivo", "vinetas": [texto]}
-        elif identificador == "siguientes_pasos":
-            contenido[identificador] = {"titulo": "Siguientes pasos", "vinetas": [texto]}
+    for seccion in state.get("secciones", []):
+        identificador = str(seccion["id"])
+        if identificador not in ultimas:
+            continue
+        texto = ultimas[identificador]
+        if seccion["tipo"] == "portada":
+            valor = {"titulo": texto}
+            if _corte(state):
+                valor["subtitulo"] = f"Corte {_corte(state)}"
+        elif seccion["tipo"] in {"resumen", "cierre"}:
+            valor = {"titulo": seccion["titulo"], "vinetas": [texto]}
         else:
-            contenido[identificador] = {"titulo": texto}
+            valor = {"titulo": texto}
+        contenido[identificador] = valor
     return contenido
 
 
@@ -451,12 +465,16 @@ def construir_grafo(
         try:
             ruta = _skill_path(state["skill"])
             grafica_id = state["grafica_id"]
+            ruta_pptx = state.get("ruta_pptx")
+            salida_dir = Path(ruta_pptx).parent / "graficas" if ruta_pptx else None
             datos = dependencias.graficas_generar(
                 skill_ruta=ruta,
                 grafica_id=grafica_id,
                 cohorte=state["cohorte"],
                 metricas=state.get("metricas", {}),
                 datos=state.get("datos"),
+                tabla=state.get("tabla"),
+                salida_dir=salida_dir,
             )
             return {"graficas": [{"grafica_id": grafica_id, "datos": datos}], "error": None}
         except Exception as exc:  # noqa: BLE001
@@ -464,38 +482,18 @@ def construir_grafo(
 
     def preparar_secciones(state: GraphState) -> dict[str, Any]:
         try:
-            ruta = _skill_path(state["skill"])
-            texto = (ruta / "SKILL.md").read_text(encoding="utf-8")
-            dentro = False
-            secciones: list[dict[str, Any]] = []
-            for linea in texto.splitlines():
-                limpia = linea.strip()
-                if limpia.lower().startswith("## secciones"):
-                    dentro = True
-                    continue
-                if dentro and limpia.startswith("## "):
-                    break
-                if not dentro:
-                    continue
-                match = re.match(r"^(\d+)\.\s+(.+)$", limpia)
-                if match:
-                    objetivo = match.group(2).strip()
-                    recurso = re.search(r"`([a-z_][a-z0-9_]*)`", objetivo)
-                    identificador = (
-                        recurso.group(1)
-                        if recurso
-                        else ("portada" if match.group(1) == "1" else f"seccion_{match.group(1)}")
-                    )
-                    secciones.append(
-                        {
-                            "id": identificador,
-                            "orden": int(match.group(1)),
-                            "objetivo": objetivo,
-                            "recurso": recurso.group(1) if recurso else None,
-                        }
-                    )
-            if not secciones:
-                raise ValueError("SKILL.md no declara secciones")
+            declaradas = leer_secciones_skill(_skill_path(state["skill"]))
+            secciones = [
+                {
+                    "id": seccion.clave,
+                    "tipo": seccion.tipo,
+                    "titulo": seccion.titulo,
+                    "orden": orden,
+                    "objetivo": seccion.objetivo,
+                    "recurso": seccion.recurso,
+                }
+                for orden, seccion in enumerate(declaradas, start=1)
+            ]
             return {"secciones": secciones, "secciones_reintento": [], "error": None}
         except Exception as exc:  # noqa: BLE001
             return {"error": _capturar_error(exc, "preparar_secciones")}
@@ -531,9 +529,7 @@ def construir_grafo(
             if not ruta_pptx:
                 raise ValueError("falta ruta_pptx para el borrador")
             graficas, tablas = _graficas_y_tablas(state)
-            contenido = _contenido_desde_redaccion(
-                state.get("secciones_redactadas", []), state["cohorte"]
-            )
+            contenido = _contenido_desde_redaccion(state)
             salida = dependencias.pptx_ensamblar(
                 ruta_skill,
                 ruta_pptx,
@@ -541,7 +537,7 @@ def construir_grafo(
                 contenido=contenido,
                 graficas=graficas,
                 tablas=tablas,
-                corte=state["cohorte"],
+                corte=_corte(state),
             )
             return {"ruta_pptx": str(salida), "tablas": tablas, "error": None}
         except Exception as exc:  # noqa: BLE001
@@ -549,8 +545,18 @@ def construir_grafo(
 
     def verificar_cifras(state: GraphState) -> dict[str, Any]:
         try:
+            graficas, tablas = _graficas_y_tablas(state)
+            esperadas, etiquetas = cifras_esperadas(
+                _skill_path(state["skill"]),
+                metricas=state.get("metricas", {}),
+                contenido=_contenido_desde_redaccion(state),
+                graficas=graficas,
+                tablas=tablas,
+            )
             resultado = dependencias.documento_verificar_cifras(
-                state["ruta_pptx"], state.get("metricas", {})
+                state["ruta_pptx"],
+                esperadas or state.get("metricas", {}),
+                etiquetas=etiquetas,
             )
             verificacion = _serializar_verificacion(resultado)
             discrepancias = int(verificacion.get("discrepancias", 0) or 0)

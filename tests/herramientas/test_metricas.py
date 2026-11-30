@@ -8,10 +8,12 @@ from pathlib import Path
 import duckdb
 import pytest
 
+from basecards.herramientas import metricas as modulo_metricas
 from basecards.herramientas.metricas import (
     MetricaError,
     compilar_expresion,
     compilar_metrica,
+    metricas_agrupar,
     metricas_calcular,
 )
 from basecards.herramientas.skills import Agregado, Metrica
@@ -135,6 +137,7 @@ def datos(tmp_path: Path) -> Path:
             (202401, 2,  100, 50, 500.0,  1000.0, 1000,  50.0,  10.0),
             (202401, 2,  300, 30, 300.0,  3000.0, 1000, 150.0,  30.0),
             (202401, 3,  400,  4,   0.0,     0.0,  400, 100.0,  20.0),
+            (202401, 4,   50,  5,  10.0,   100.0,  100,  50.0,  10.0),
             (202402, 0,  500,  5,  50.0,  5000.0,  500, 250.0,  50.0),
             (202402, 1,  400,  8,  80.0,  4000.0,  500, 200.0,  50.0)
         ) AS t(
@@ -165,10 +168,33 @@ def test_volumen_respeta_el_formato_entero(datos: Path) -> None:
     assert isinstance(valor, int)
 
 
-def test_filtro_de_exposicion_excluye_filas_pequenas(datos: Path) -> None:
-    # MOB2 tiene una fila con ENRACCTS=100 (se descarta) y otra con 300.
+def test_filtro_de_exposicion_aplica_al_agregado(datos: Path) -> None:
+    # MOB2 tiene una fila con ENRACCTS=100 y otra con 300: el agregado (400)
+    # pasa el umbral y se incluyen ambas filas.
     resultado = metricas_calcular(SKILL, "202401", 2, 2, datos=datos)
-    assert resultado["{{m.tasa_over30.202401.MOB2|pct2}}"] == pytest.approx(0.1)
+    assert resultado["{{m.tasa_over30.202401.MOB2|pct2}}"] == pytest.approx(0.2)
+
+
+def test_filtro_de_exposicion_excluye_grupos_bajos(datos: Path) -> None:
+    # MOB4 solo tiene 50 cuentas de exposición: no debe reportarse.
+    resultado = metricas_calcular(SKILL, "202401", 4, 4, datos=datos)
+    assert not any(".MOB4|" in clave for clave in resultado)
+
+
+def test_margen_acumula_los_gastos_hasta_el_mob(datos: Path) -> None:
+    # MOB1: REVENUE 450 - NCLAMTS 200 - (gastos MOB0 100 + MOB1 100) = 50.
+    resultado = metricas_calcular(SKILL, "202401", 1, 1, datos=datos)
+    assert resultado["{{m.margen.202401.MOB1|mxn_millones}}"] == pytest.approx(50.0)
+
+    # MOB2: REVENUE 200 - NCLAMTS 800 - (100+100+10+30) = -840.
+    resultado = metricas_calcular(SKILL, "202401", 2, 2, datos=datos)
+    assert resultado["{{m.margen.202401.MOB2|mxn_millones}}"] == pytest.approx(-840.0)
+
+
+def test_margen_acumulado_no_mezcla_cohortes(datos: Path) -> None:
+    # La ventana de 202402 solo suma sus propios gastos.
+    resultado = metricas_calcular(SKILL, "202402", 1, 1, datos=datos)
+    assert resultado["{{m.margen.202402.MOB1|mxn_millones}}"] == pytest.approx(20.0)
 
 
 def test_rango_mob_limita_las_claves(datos: Path) -> None:
@@ -181,11 +207,48 @@ def test_cohorte_todas_agrega_todos_los_vintages(datos: Path) -> None:
     resultado = metricas_calcular(SKILL, "todas", 0, 0, datos=datos)
     assert resultado["{{m.tasa_over30.todas.MOB0|pct2}}"] == pytest.approx(0.01)
     assert resultado["{{m.volumen.todas.MOB0|int}}"] == 1500
+    # Gastos de las dos cohortes al MOB0: 100 + 50.
+    assert resultado["{{m.margen.todas.MOB0|mxn_millones}}"] == pytest.approx(450.0)
 
 
 def test_denominador_cero_devuelve_cero(datos: Path) -> None:
     resultado = metricas_calcular(SKILL, "202401", 3, 3, datos=datos)
     assert resultado["{{m.tasa_ncl.202401.MOB3|pct2}}"] == 0.0
+
+
+# ---------------------------------------------------------------------------
+# Agrupaciones
+# ---------------------------------------------------------------------------
+
+
+def test_agrupa_por_vintage_en_el_mob_indicado(datos: Path) -> None:
+    filas = metricas_agrupar(SKILL, "todas", 0, 0, ["VINTAGE"], datos=datos)
+    assert [fila["VINTAGE"] for fila in filas] == [202401, 202402]
+    assert filas[0]["volumen"] == 1000
+    assert filas[1]["volumen"] == 500
+    assert filas[0]["margen"] == pytest.approx(300.0)
+    assert filas[1]["margen"] == pytest.approx(150.0)
+
+
+def test_agrupa_por_vintage_y_mob_acumulando_por_grupo(datos: Path) -> None:
+    filas = metricas_agrupar(SKILL, "todas", 1, 1, ["VINTAGE", "MOB"], datos=datos)
+    por_vintage = {fila["VINTAGE"]: fila for fila in filas}
+    assert por_vintage[202401]["margen"] == pytest.approx(50.0)
+    assert por_vintage[202402]["margen"] == pytest.approx(20.0)
+
+
+def test_agrupacion_aplica_exposicion_por_grupo(datos: Path) -> None:
+    filas = metricas_agrupar(SKILL, "202401", 2, 4, ["VINTAGE", "MOB"], datos=datos)
+    mobs = [fila["MOB"] for fila in filas]
+    assert mobs == [2, 3]
+    assert filas[0]["tasa_over30"] == pytest.approx(0.2)
+    assert filas[0]["margen"] == pytest.approx(-840.0)
+
+
+def test_agrupacion_invalida(datos: Path) -> None:
+    with pytest.raises(MetricaError) as exc:
+        metricas_agrupar(SKILL, "202401", 0, 0, ["FANTASMA"], datos=datos)
+    assert _codigo(exc) == "E-MET-005"
 
 
 def test_lee_una_base_duckdb(datos: Path, tmp_path: Path) -> None:
@@ -302,3 +365,57 @@ def test_error_de_duckdb_si_faltan_columnas(tmp_path: Path) -> None:
     with pytest.raises(MetricaError) as exc:
         metricas_calcular(SKILL, "202401", 0, 0, datos=ruta)
     assert _codigo(exc) == "E-MET-021"
+
+
+# ---------------------------------------------------------------------------
+# Resolución del corte
+# ---------------------------------------------------------------------------
+
+
+def test_resuelve_el_corte_desde_la_variable_de_entorno(
+    tmp_path: Path, datos: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destino = tmp_path / "data" / "cortes" / "202609"
+    destino.mkdir(parents=True)
+    shutil.copyfile(datos, destino / "base_cards.parquet")
+    monkeypatch.setattr(modulo_metricas, "RAIZ_REPO", tmp_path)
+    monkeypatch.setenv("BASECARDS_CORTE", "202609")
+    monkeypatch.delenv("BASECARDS_DATOS", raising=False)
+
+    resultado = metricas_calcular(SKILL, "202401", 0, 0)
+    assert resultado["{{m.tasa_over30.202401.MOB0|pct2}}"] == pytest.approx(0.01)
+
+
+def test_rechaza_corte_invalido(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BASECARDS_CORTE", "../../fuera")
+    monkeypatch.delenv("BASECARDS_DATOS", raising=False)
+    with pytest.raises(MetricaError) as exc:
+        metricas_calcular(SKILL, "202401", 0, 0)
+    assert _codigo(exc) == "E-MET-020"
+
+
+def test_rechaza_corte_inexistente(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(modulo_metricas, "RAIZ_REPO", tmp_path)
+    monkeypatch.setenv("BASECARDS_CORTE", "202609")
+    monkeypatch.delenv("BASECARDS_DATOS", raising=False)
+    with pytest.raises(MetricaError) as exc:
+        metricas_calcular(SKILL, "202401", 0, 0)
+    assert _codigo(exc) == "E-MET-020"
+
+
+def test_todas_solo_acumula_cosechas_que_llegaron_al_mob(tmp_path: Path) -> None:
+    """Una cosecha joven no debe aportar gastos a un MOB que todavía no alcanza."""
+    filas = [
+        "VINTAGE,STRATEGY,MOB,ACCOUNTS,ENRACCTS,ENRAMTS,OVER30ACCTS,NCLAMTS,REVENUE,EXPENSES_TOTAL"
+    ]
+    filas += ["202401,A,0,300,300,1000,0,0,0,100", "202401,A,1,300,300,1000,0,0,500,10"]
+    filas += ["202402,A,0,300,300,1000,0,0,0,999"]
+    archivo = tmp_path / "cubo.csv"
+    archivo.write_text(chr(10).join(filas) + chr(10), encoding="utf-8")
+    skill = Path(__file__).resolve().parents[2] / "skills" / "aprobadas" / "seguimiento-cosechas"
+
+    total = metricas_calcular(skill, "todas", 1, 1, datos=archivo)
+    assert total["{{m.margen.todas.MOB1|mxn_millones}}"] == pytest.approx(500 - 110)
+
+    por_estrategia = metricas_agrupar(skill, "todas", 1, 32, ["STRATEGY"], datos=archivo)
+    assert por_estrategia[0]["margen"] == pytest.approx(500 - 110)

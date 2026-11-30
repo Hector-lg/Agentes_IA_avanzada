@@ -10,7 +10,7 @@ Si un número no coincide con el cálculo determinista, el archivo no se publica
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -92,6 +92,16 @@ class ResultadoVerificacion:
         """Agrega una discrepancia al resultado."""
         self.detalle.append(discrepancia)
         self.discrepancias += 1
+
+
+# Rótulos con dígitos que describen estructura, no cifras calculadas.
+_PATRONES_ESTRUCTURALES = (
+    re.compile(r"\bMOB\s*\d+\b", re.IGNORECASE),
+    re.compile(r"\b20\d{2}(?:0[1-9]|1[0-2])\b"),
+    re.compile(r"\bOver\s?(?:30|60|90)\b", re.IGNORECASE),
+    re.compile(r"\b(?:30|60|90)\+(?!\d)"),
+    re.compile(r"\bq(?:05|50|95)\b"),
+)
 
 
 # ---------------------------------------------------------------------------
@@ -287,8 +297,19 @@ def _extraer_cifras_texto_plano(
     return resultados
 
 
+def _sin_etiquetas(texto: str, etiquetas: tuple[str, ...]) -> str:
+    """Quita nombres fijos y rótulos estructurales antes de extraer cifras."""
+    for etiqueta in sorted(etiquetas, key=len, reverse=True):
+        if any(caracter.isalpha() for caracter in etiqueta):
+            texto = texto.replace(etiqueta, " ")
+    for patron in _PATRONES_ESTRUCTURALES:
+        texto = patron.sub(" ", texto)
+    return texto
+
+
 def _extraer_cifras_pptx_texto(
     ruta: Path,
+    etiquetas: tuple[str, ...] = (),
 ) -> list[tuple[str, float | int, str, str]]:
     """Extrae cifras de texto y formas de un archivo .pptx.
 
@@ -312,7 +333,7 @@ def _extraer_cifras_pptx_texto(
         for shape in slide.shapes:
             if shape.has_text_frame:
                 for parrafo in shape.text_frame.paragraphs:
-                    texto = parrafo.text
+                    texto = _sin_etiquetas(parrafo.text, etiquetas)
                     if texto:
                         for texto_num, valor in _extraer_numeros_texto(texto):
                             ubicacion = f"diapositiva {num_slide}, texto"
@@ -323,6 +344,7 @@ def _extraer_cifras_pptx_texto(
 
 def _extraer_cifras_pptx_tablas(
     ruta: Path,
+    etiquetas: tuple[str, ...] = (),
 ) -> list[tuple[str, float | int, str, str]]:
     """Extrae cifras de tablas nativas de un archivo .pptx.
 
@@ -347,7 +369,7 @@ def _extraer_cifras_pptx_tablas(
                 tabla = shape.table
                 for num_fila, fila in enumerate(tabla.rows, start=1):
                     for num_col, celda in enumerate(fila.cells, start=1):
-                        texto = celda.text
+                        texto = _sin_etiquetas(celda.text, etiquetas)
                         if texto:
                             for texto_num, valor in _extraer_numeros_texto(texto):
                                 ubicacion = (
@@ -415,6 +437,7 @@ def _extraer_cifras_pptx_graficas(
 
 def _extraer_cifras_pptx_completo(
     ruta: Path,
+    etiquetas: tuple[str, ...] = (),
 ) -> list[tuple[str, float | int, str, str]]:
     """Extrae todas las cifras de un archivo .pptx.
 
@@ -424,8 +447,8 @@ def _extraer_cifras_pptx_completo(
         Lista de tuplas (ubicacion, valor, origen, texto_original).
     """
     resultados: list[tuple[str, float | int, str, str]] = []
-    resultados.extend(_extraer_cifras_pptx_texto(ruta))
-    resultados.extend(_extraer_cifras_pptx_tablas(ruta))
+    resultados.extend(_extraer_cifras_pptx_texto(ruta, etiquetas))
+    resultados.extend(_extraer_cifras_pptx_tablas(ruta, etiquetas))
     resultados.extend(_extraer_cifras_pptx_graficas(ruta))
     return resultados
 
@@ -578,6 +601,7 @@ def documento_verificar_cifras(
     valores_esperados: Mapping[str, float | int],
     *,
     tolerancia: float = 0.01,
+    etiquetas: Iterable[str] = (),
 ) -> ResultadoVerificacion:
     """Verifica que todas las cifras de un documento coincidan con los valores esperados.
 
@@ -587,6 +611,8 @@ def documento_verificar_cifras(
             Ejemplo: {"{{m.tasa_over30.202401.MOB12|pct2}}": 0.0234, ...}
         tolerancia: Diferencia máxima aceptable para considerar dos cifras equivalentes.
             Por defecto 0.01 (1% de tolerancia para errores de redondeo).
+        etiquetas: Textos fijos del paquete (catálogos, segmentos) cuyos dígitos
+            son parte del nombre y no cifras calculadas. Solo aplica a .pptx.
 
     Returns:
         ResultadoVerificacion con el número de discrepancias y detalle de cada una.
@@ -616,7 +642,7 @@ def documento_verificar_cifras(
     sufijo = ruta.suffix.lower()
 
     if sufijo == ".pptx":
-        cifras = _extraer_cifras_pptx_completo(ruta)
+        cifras = _extraer_cifras_pptx_completo(ruta, tuple(etiquetas))
     elif sufijo == ".docx":
         cifras = _extraer_cifras_docx(ruta)
     elif sufijo == ".xlsx":

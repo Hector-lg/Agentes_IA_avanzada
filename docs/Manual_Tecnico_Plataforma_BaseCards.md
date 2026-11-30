@@ -162,9 +162,9 @@ Toda agregación se calcula como **razón de sumas** (Σnum / Σden), nunca como
 | Tasa GCL | GCLAMTS / ENRAMTS | Denominador por S-03 |
 | Tasa NCL | NCLAMTS / ENRAMTS | Denominador por S-03 |
 | Tasa de recuperación | RECOVERYAMTS / GCLAMTS | |
-| Margen | REVENUE − NCLAMTS − EXPENSES_TOTAL | Del PRD |
+| Margen | REVENUE − NCLAMTS − Σ EXPENSES_TOTAL(m ≤ MOB) | Del PRD; los gastos son del mes (S-01) |
 | Margen por cuenta | Margen / ACCOUNTS | |
-| Curva acumulada | Σ_{m ≤ MOB} métrica(m) / denominador en MOB 0 | Solo si las métricas son del mes (S-01) |
+| Curva acumulada | Σ_{m ≤ MOB} métrica(m) / denominador en MOB 0 | Solo para métricas del mes; las de riesgo y REVENUE ya vienen acumuladas (S-01) |
 
 Los denominadores son parámetros en `config/indicadores.yaml`. Cambiar la definición es configuración, no código.
 
@@ -1199,6 +1199,7 @@ metricas:
   margen:
     expresion: "sum(REVENUE) - sum(NCLAMTS) - sum(EXPENSES_TOTAL)"
     formato: mxn_millones
+acumulados: [EXPENSES_TOTAL]   # columnas del mes que se suman hasta el MOB reportado
 agrupaciones: [VINTAGE, STRATEGY, MOB]
 ```
 
@@ -1614,7 +1615,7 @@ El repo incluye `infra/helm/basecards/` con los mismos servicios. Diferencias: v
 
 | Modelo | Target | Features | Algoritmo | Peso | Salida |
 |---|---|---|---|---|---|
-| M1 Curva esperada NCL | Tasa NCL mensual = NCLAMTS / ENRAMTS | MOB, STRATEGY, FAMILIA, STRATEGY_SEGMENT, PRODUCT, CHANNEL, AGE_TAG, SCORE_ORD, mes del año de VINTAGE, características de originación en MOB 0 (log ACCOUNTS, línea promedio CREDITLINESAMTS/ACCOUNTS) | `LGBMRegressor(objective="quantile", alpha∈{0.05,0.5,0.95})`, categóricas nativas | ENRAMTS | q05, q50, q95 por MOB |
+| M1 Curva esperada NCL | Tasa NCL = NCLAMTS / ENRAMTS | MOB, STRATEGY, FAMILIA, STRATEGY_SEGMENT, PRODUCT, CHANNEL, AGE_TAG, SCORE_ORD, mes del año de VINTAGE, características de originación en MOB 0 (log ACCOUNTS, línea promedio CREDITLINESAMTS/ACCOUNTS) | `LGBMRegressor(objective="quantile", alpha∈{0.05,0.5,0.95})`, categóricas nativas | ENRAMTS | q05, q50, q95 por MOB |
 | M2 Curva esperada Over30 | OVER30ACCTS / ENRACCTS | Igual que M1 | Igual | ENRACCTS | q05, q50, q95 |
 | M3 Margen esperado | Margen / ACCOUNTS | Igual que M1 | Igual | ACCOUNTS | q05, q50, q95 |
 | M4 Pronóstico Over30 a 3 MOB | Tasa Over30 en MOB t+3 | Features de M2 + tasa observada en t, t−1, t−2 y su pendiente | `LGBMRegressor(objective="regression_l1")` | ENRACCTS | Punto + intervalo empírico |
@@ -1877,7 +1878,7 @@ Esta sección reemplaza a las antiguas preguntas abiertas. Nada de lo que depend
 | Corte | Un archivo es un corte con fecha 202609; el anterior se deriva del mismo archivo | S-05, S-07 | `FECHA_CORTE` |
 | Demo de tickets | Servidor MCP de pruebas propio (`mcp-tickets-demo`) | S-17 | `config/tickets.yaml` |
 | Servidor Linux del Tec | Ubuntu Server 24.04 LTS, `sudo`, una cuenta SSH por integrante, Docker instalable y dominios de instalación accesibles | S-22 | Comandos de la sección 4.13.3 (`apt` o `dnf`) |
-| Métricas acumuladas | Over30, GCL, NCL y recuperaciones son valores del mes | S-01 | `acumulado` en `config/indicadores.yaml` |
+| Métricas acumuladas | Over30, GCL, NCL, recuperaciones y REVENUE vienen acumulados al MOB; los gastos son del mes | S-01 | `acumulado` en `config/indicadores.yaml` |
 | REVENUE y gastos | Corresponden a todas las cuentas de la cohorte | S-02 | Fórmula de margen en `config/indicadores.yaml` |
 | Denominador de tasas | ENRAMTS (saldo), ENRACCTS (cuentas) y ACCOUNTS (margen por cuenta) | S-03 | `config/indicadores.yaml` |
 | Fecha de corte | Metadato del corte, no una columna | S-05 | `FECHA_CORTE` |

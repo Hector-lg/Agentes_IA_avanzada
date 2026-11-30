@@ -1,11 +1,60 @@
 """Plataforma común (E0): configuración, cliente LLM, loop ReAct y seguridad.
 
-Expone la configuración tipada por perfil de hardware. Cambiar de modelo o de
-perfil debe ser solo configuración (``.env``), nunca código (PRD §8.1).
+Expone la configuración tipada por perfil de hardware, la fábrica del cliente
+LLM local, el ``StateGraph`` ReAct con guardrails en código (RP-02, RP-10),
+el contexto de ejecución con ``policy.check`` (RNF-02, RC-01) y la memoria
+en Postgres (checkpointer, preferencias y contexto acotado del prompt).
+Cambiar de modelo o de perfil debe ser solo configuración (``.env``), nunca
+código (PRD §8.1).
 """
 
 from __future__ import annotations
 
 from basecards.plataforma.config import Perfil, PerfilHardware, Settings, obtener_settings
+from basecards.plataforma.contexto import RunContext, thread_id
+from basecards.plataforma.contexto_prompt import ensamblar_contexto
+from basecards.plataforma.estado import EstadoReAct, ResultadoValidacion, estado_inicial
+from basecards.plataforma.herramientas import herramienta_segura, herramientas_de
+from basecards.plataforma.llm import (
+    LLMError,
+    crear_chat_model,
+    crear_embeddings,
+    leer_tokens,
+    verificar_contexto,
+)
+from basecards.plataforma.loop_react import config_loop, construir_loop_react
+from basecards.plataforma.memoria import (
+    archivar_checkpoints,
+    crear_checkpointer,
+    crear_store,
+    olvidar_preferencias,
+)
+from basecards.plataforma.policy import Decision, check
 
-__all__ = ["Perfil", "PerfilHardware", "Settings", "obtener_settings"]
+__all__ = [
+    "Decision",
+    "EstadoReAct",
+    "LLMError",
+    "Perfil",
+    "PerfilHardware",
+    "ResultadoValidacion",
+    "RunContext",
+    "Settings",
+    "archivar_checkpoints",
+    "check",
+    "config_loop",
+    "construir_loop_react",
+    "crear_chat_model",
+    "crear_checkpointer",
+    "crear_embeddings",
+    "crear_store",
+    "ensamblar_contexto",
+    "estado_inicial",
+    "herramienta_segura",
+    "herramientas_de",
+    "leer_tokens",
+    "obtener_settings",
+    "olvidar_preferencias",
+    "thread_id",
+    "verificar_contexto",
+]

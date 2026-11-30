@@ -2,8 +2,8 @@
 
 Lee las variables del Anexo B del Manual Técnico (``PERFIL``, ``LLM_*``,
 ``OLLAMA_*``, ``MAX_PASOS_REACT``, ``CONFIANZA_MIN``, ``LLM_CTX_ALERTA``,
-``LLM_MAX_CONCURRENCY``, URLs de DB/Redis y OIDC) y resuelve los valores por
-defecto a partir del perfil S/M/L (PRD §8.1, Manual §4.1).
+``LLM_MAX_CONCURRENCY``, URLs de DB/Redis, OIDC, JWKS y MLflow) y resuelve los
+valores por defecto a partir del perfil S/M/L (PRD §8.1, Manual §4.1).
 
 Reglas aplicadas:
 
@@ -148,7 +148,12 @@ class Settings(BaseSettings):
     oidc_issuer: str = "http://localhost:8080/realms/basecards"
     oidc_client_id: str = "basecards-portal"
     oidc_client_secret: SecretStr = SecretStr("")
+    # Vacío: la API deriva la URL desde ``oidc_issuer``. En Compose apunta a
+    # Keycloak por la red interna, distinto del issuer público del JWT.
+    oidc_jwks_url: str = ""
     streamlit_cookie_secret: SecretStr = SecretStr("")
+    # Vacío hasta que exista el servicio. /health no lo exige en ese caso.
+    mlflow_tracking_uri: str = ""
 
     # --- Agentes ---
     confianza_min: float = 0.6

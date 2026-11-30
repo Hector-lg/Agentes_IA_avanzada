@@ -10,7 +10,8 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from basecards.api.app import cargar_estado, crear_app
+from basecards.api.app import crear_app
+from basecards.api.rutas_mpdc import cargar_estado
 from basecards.ingesta.corte import leer_corte
 from basecards.modelo.bundle import (
     MPDC,
@@ -25,6 +26,7 @@ from basecards.modelo.entrenar import decidir_promocion, main
 from basecards.modelo.features import agregar_rezagos_over30, construir_tabla
 from basecards.modelo.puntuar import desviacion_normalizada, puntuar
 from basecards.modelo.puntuar import main as main_puntuar
+from basecards.plataforma.config import Settings
 from basecards.soporte.predicciones.esquema import validar_esquema_predicciones
 from basecards.soporte.reglas.k_reglas import evaluar_k01
 
@@ -261,11 +263,16 @@ CURVAS = {
 }
 
 
+def _app(**kwargs):
+    """App de la plataforma (basecards.api.app) sin LLM ni red, con el MPDC que se le pase."""
+    return crear_app(Settings(_env_file=None, perfil="S"), verificar=lambda *_a, **_k: 1, **kwargs)
+
+
 @pytest.fixture(scope="module")
 def api(modelo_entrenado):
     _, dir_modelos, dir_cortes = modelo_entrenado
     estado = cargar_estado(202609, dir_modelos=dir_modelos, dir_cortes=dir_cortes)
-    return TestClient(crear_app(estado)), estado
+    return TestClient(_app(mpdc=estado)), estado
 
 
 @pytest.fixture(scope="module")
@@ -290,8 +297,8 @@ def test_api_salud_y_modelo(api, cubo):
     assert m["entrenado_hasta"] == 202608 and m["horizonte_ranking_mob"] == 12
     assert set(m["nivel_riesgo"]["umbrales"]) == {"medio", "alto", "critico"}
     assert m["ficha"].endswith("model_card.md") and "metricas_backtest" in m
-    rutas = set(c.get("/openapi.json").json()["paths"])
-    assert rutas == {"/salud", "/modelo", "/score-cohorte", "/ranking-estrategias", "/cohortes"}
+    rutas = set(c.get("/openapi.json").json()["paths"])  # junto a /health y /copiloto
+    assert {"/salud", "/modelo", "/score-cohorte", "/ranking-estrategias", "/cohortes"} < rutas
 
 
 def test_api_score_coincide_con_el_scoring(api, modelo_entrenado, cohorte_larga, puntuado):
@@ -426,21 +433,23 @@ def test_api_sin_modelo(modelo_entrenado, tmp_path, monkeypatch):
     (copia / "champion.json").write_text(json.dumps({"version": res.version}), encoding="utf-8")
     with (copia / res.ruta.name / "modelos" / "m4.txt").open("a", encoding="utf-8") as f:
         f.write("\n# alterado\n")
-    c = TestClient(crear_app(cargar_estado(202609, dir_modelos=copia, dir_cortes=dir_cortes)))
+    c = TestClient(_app(mpdc=cargar_estado(202609, dir_modelos=copia, dir_cortes=dir_cortes)))
     r = c.get("/salud")
     assert r.status_code == 503 and r.json()["integridad_ok"] is False
     assert r.json()["archivos_alterados"] == ["modelos/m4.txt"]
     assert c.post("/score-cohorte", json={"cohorte": COHORTE_NUEVA}).status_code == 503
 
-    # Desde las variables de entorno, como la levanta uvicorn
+    # Desde las variables de entorno, como la levanta uvicorn (app = crear_app(cargar_mpdc=True))
     monkeypatch.setenv("MPDC_DIR_MODELOS", str(tmp_path / "vacio"))
-    with TestClient(crear_app()) as c:
+    with TestClient(_app(cargar_mpdc=True)) as c:
         r = c.get("/salud")
         assert r.status_code == 503 and "FileNotFoundError" in r.json()["error"]
         assert c.get("/ranking-estrategias").status_code == 503
     monkeypatch.setenv("MPDC_DIR_MODELOS", str(dir_modelos))
     monkeypatch.setenv("DIR_CORTES", str(dir_cortes))
     monkeypatch.setenv("FECHA_CORTE", "202609")
-    with TestClient(crear_app()) as c:
+    with TestClient(_app(cargar_mpdc=True)) as c:
         s = c.get("/salud").json()
         assert s["estado"] == "ok" and s["integridad_ok"] is True and s["corte"] == 202609
+    with TestClient(_app()) as c:  # sin cargar_mpdc (pruebas de la plataforma) no lee el corte
+        assert c.get("/salud").status_code == 503

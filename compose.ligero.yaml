@@ -1,0 +1,10 @@
+# Perfil S (16 GB de RAM). No reserva GPU: eso está en compose.gpu.yaml.
+# Heap de Keycloak reducido (issue 06). El worker único llega en el issue 08.
+# No se limita la RAM de Ollama: el modelo del perfil S no cabe en un tope arbitrario.
+# En Windows con Ollama nativo, combinar con compose.ollama-host.yaml
+# (`make up-ligero-host`) y dejar COMPOSE_PROFILES vacío.
+
+services:
+  keycloak:
+    environment:
+      JAVA_OPTS_KC_HEAP: "-Xms256m -Xmx512m"

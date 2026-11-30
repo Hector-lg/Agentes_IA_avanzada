@@ -1,0 +1,130 @@
+# Diagnóstico determinista por regla (RA-13 / Manual §3).
+# Usado cuando no hay LLM o el perfil S limita el diagnóstico.
+# Categorías: Anexo E.2
+
+default:
+  categoria_causa: desconocida
+  causa_probable: "No hay plantilla específica para esta regla; se requiere revisión manual."
+  solucion_sugerida: "Revisar el hallazgo con el dueño de datos y documentar la causa."
+
+plantillas:
+  R-01:
+    categoria_causa: carga_incompleta
+    causa_probable: "El archivo del corte no trae exactamente las 22 columnas del diccionario."
+    solucion_sugerida: "Verificar el extracto fuente, el mapeo dummiN y volver a generar el CSV."
+  R-02:
+    categoria_causa: error_fuente
+    causa_probable: "Hay valores que no respetan el tipo declarado (entero/real/texto)."
+    solucion_sugerida: "Corregir casteos en la fuente o en el cargador; revalidar el corte."
+  R-03:
+    categoria_causa: error_fuente
+    causa_probable: "VINTAGE fuera del rango 202401–202609 o con mes inválido."
+    solucion_sugerida: "Filtrar o corregir cosechas fuera de ventana y reingestar."
+  R-04:
+    categoria_causa: error_fuente
+    causa_probable: "Alguna métrica está fuera del rango permitido [0, 99,999,999,999,999]."
+    solucion_sugerida: "Revisar unidades/escala en la fuente y corregir outliers."
+  R-05:
+    categoria_causa: catalogo_nuevo
+    causa_probable: "PRODUCT con valor fuera del catálogo del diccionario."
+    solucion_sugerida: "Actualizar catálogo aprobado o normalizar el valor en origen."
+  R-06:
+    categoria_causa: catalogo_nuevo
+    causa_probable: "CHANNEL fuera de catálogo."
+    solucion_sugerida: "Actualizar catálogo o corregir el canal en la carga."
+  R-07:
+    categoria_causa: catalogo_nuevo
+    causa_probable: "AGE_TAG fuera de catálogo."
+    solucion_sugerida: "Alinear etiquetas de edad al diccionario vigente."
+  R-08:
+    categoria_causa: cambio_estrategia
+    causa_probable: "STRATEGY no corresponde al rango de VINTAGE definido."
+    solucion_sugerida: "Validar mezcla champion/challenger por cosecha y corregir etiquetado."
+  R-09:
+    categoria_causa: cambio_estrategia
+    causa_probable: "La mezcla Reca/DARIA por cosecha sale de la banda binomial esperada."
+    solucion_sugerida: "Confirmar política de originación del mes y documentar la desviación."
+  R-10:
+    categoria_causa: catalogo_nuevo
+    causa_probable: "STRATEGY_SEGMENT no pertenece al catálogo de su familia."
+    solucion_sugerida: "Actualizar segmentos de la familia o corregir el valor en origen."
+  R-11:
+    categoria_causa: catalogo_nuevo
+    causa_probable: "SCORE_TAG fuera del catálogo de su familia."
+    solucion_sugerida: "Actualizar rangos de score o normalizar etiquetas."
+  R-12:
+    categoria_causa: error_fuente
+    causa_probable: "MOB supera los meses entre VINTAGE y la fecha de corte."
+    solucion_sugerida: "Recortar MOB inválidos o corregir la fecha de corte del archivo."
+  R-13:
+    categoria_causa: error_fuente
+    causa_probable: "MOB no es entero ≥ 0."
+    solucion_sugerida: "Corregir tipos/valores de MOB en la fuente."
+  R-14:
+    categoria_causa: regla_contable
+    causa_probable: "NCLAMTS no cuadra con GCLAMTS − RECOVERYAMTS."
+    solucion_sugerida: "Reconciliar pérdida bruta, recuperación y pérdida neta en origen."
+  R-15:
+    categoria_causa: regla_contable
+    causa_probable: "EXPENSES_TOTAL no es la suma de ACQ + ECM_VAR + ECM_FIX."
+    solucion_sugerida: "Reconciliar componentes de gasto y el total."
+  R-16:
+    categoria_causa: regla_contable
+    causa_probable: "Hay gasto de adquisición (EXPENSES_ACQ) en MOB distinto de 0."
+    solucion_sugerida: "Mover ACQ a MOB 0 o poner 0 en MOB posteriores."
+  R-17:
+    categoria_causa: carga_incompleta
+    causa_probable: "Llave duplicada, cosechas faltantes o MOB no contiguos."
+    solucion_sugerida: "Completar cosechas/MOB y eliminar duplicados de llave."
+  R-18:
+    categoria_causa: carga_incompleta
+    causa_probable: "Existen nulos en columnas del diccionario."
+    solucion_sugerida: "Completar nulos en origen o excluir filas incompletas con justificación."
+  P-01:
+    categoria_causa: regla_contable
+    causa_probable: "ENRACCTS supera ACCOUNTS (plausibilidad)."
+    solucion_sugerida: "Revisar conteos de cuentas activas vs totales."
+  P-02:
+    categoria_causa: regla_contable
+    causa_probable: "OVER30ACCTS supera ENRACCTS."
+    solucion_sugerida: "Reconciliar morosidad por cuentas con el saldo activo."
+  P-03:
+    categoria_causa: regla_contable
+    causa_probable: "OVER30AMTS supera ENRAMTS."
+    solucion_sugerida: "Reconciliar montos Over30 vs saldo."
+  P-04:
+    categoria_causa: regla_contable
+    causa_probable: "RECOVERYAMTS supera GCLAMTS."
+    solucion_sugerida: "Revisar recuperaciones vs pérdida bruta."
+  P-05:
+    categoria_causa: catalogo_nuevo
+    causa_probable: "AGE_TAG incoherente con el segmento de edad."
+    solucion_sugerida: "Alinear etiqueta de edad y segmento."
+  P-06:
+    categoria_causa: catalogo_nuevo
+    causa_probable: "PRODUCT/CHANNEL incoherentes con Costco o Home Depot."
+    solucion_sugerida: "Corregir producto/canal de alianzas en origen."
+  P-07:
+    categoria_causa: regla_contable
+    causa_probable: "Métricas acumuladas decrecen con el MOB."
+    solucion_sugerida: "Verificar supuesto acumulado=true y corregir series."
+  N-01:
+    categoria_causa: catalogo_nuevo
+    causa_probable: "Se normalizaron espacios finales en catálogos al cargar."
+    solucion_sugerida: "Informativo: confirmar que el strip no oculta valores distintos."
+  C-01:
+    categoria_causa: reexpresion
+    causa_probable: "Celdas del corte anterior cambiaron en el corte actual."
+    solucion_sugerida: "Investigar reexpresión en la fuente y documentar el delta."
+  C-02:
+    categoria_causa: reexpresion
+    causa_probable: "Variación de totales por cosecha fuera de límites MAD."
+    solucion_sugerida: "Revisar saltos de volumen/montos vs el corte anterior derivado."
+  C-03:
+    categoria_causa: reexpresion
+    causa_probable: "Isolation Forest marcó anomalías en variaciones por celda."
+    solucion_sugerida: "Revisar celdas anómalas listadas en la evidencia del hallazgo."
+  K-01:
+    categoria_causa: deterioro_riesgo
+    causa_probable: "La tasa observada de la cohorte sale del intervalo [q05, q95] del MPDC."
+    solucion_sugerida: "Analizar drivers, exposición y estrategia; escalar si la severidad es alta/crítica."

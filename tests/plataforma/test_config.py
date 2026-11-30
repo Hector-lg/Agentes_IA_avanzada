@@ -38,7 +38,9 @@ _VARIABLES = (
     "OIDC_ISSUER",
     "OIDC_CLIENT_ID",
     "OIDC_CLIENT_SECRET",
+    "OIDC_JWKS_URL",
     "STREAMLIT_COOKIE_SECRET",
+    "MLFLOW_TRACKING_URI",
     "CONFIANZA_MIN",
     "MAX_PASOS_REACT",
     "LLM_NUM_CTX",
@@ -78,6 +80,8 @@ def test_defaults_agentes() -> None:
     assert s.confianza_min == 0.6
     assert s.max_pasos_react == 8
     assert s.llm_ctx_alerta == 0.8
+    assert s.oidc_jwks_url == ""
+    assert s.mlflow_tracking_uri == ""
 
 
 @pytest.mark.parametrize(

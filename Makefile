@@ -1,0 +1,44 @@
+# Atajos del Anexo D (Manual Técnico). En Windows sin GNU Make, usar el
+# comando `docker compose` indicado en cada objetivo.
+#
+# Ollama nativo (opción B): `make modelos` llena el volumen de Docker, no el
+# Ollama del host. En el host: ollama pull qwen3.5:9b y ollama pull qwen3-embedding:0.6b
+
+COMPOSE := docker compose -f docker-compose.yml
+
+.PHONY: modelos up up-ligero up-ligero-host down logs init smoke
+
+# docker compose --profile setup run --rm ollama-pull
+modelos:
+	$(COMPOSE) --profile setup run --rm ollama-pull
+
+# docker compose -f docker-compose.yml -f compose.gpu.yaml up -d
+up:
+	$(COMPOSE) -f compose.gpu.yaml up -d
+
+# docker compose -f docker-compose.yml -f compose.ligero.yaml up -d
+up-ligero:
+	$(COMPOSE) -f compose.ligero.yaml up -d
+
+# PowerShell: $env:COMPOSE_PROFILES=''; docker compose -f docker-compose.yml -f compose.ligero.yaml -f compose.ollama-host.yaml up -d
+up-ligero-host:
+	COMPOSE_PROFILES= $(COMPOSE) -f compose.ligero.yaml -f compose.ollama-host.yaml up -d
+
+# docker compose -f docker-compose.yml down
+down:
+	$(COMPOSE) down
+
+# docker compose -f docker-compose.yml logs -f
+logs:
+	$(COMPOSE) logs -f
+
+# docker compose -f docker-compose.yml up -d --wait keycloak
+# Alembic, RAG y entrenamiento llegan en los issues 07 y 15.
+init:
+	$(COMPOSE) up -d --wait keycloak
+	@echo "init: realm basecards importado al arrancar keycloak."
+	@echo "init: Alembic, RAG y entrenamiento llegan en los issues 07 y 15."
+
+# Stub. La verificación del Manual sección 4.13.7 llega en el issue 15.
+smoke:
+	@echo "smoke: stub. La verificacion del Manual seccion 4.13.7 llega en el issue 15."

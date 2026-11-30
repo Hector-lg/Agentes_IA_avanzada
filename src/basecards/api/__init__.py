@@ -1,1 +1,5 @@
-"""API FastAPI de solo lectura sobre el MPDC champion y el corte (E2, RN-02)."""
+"""API HTTP de la plataforma (FastAPI)."""
+
+from basecards.api.app import crear_app
+
+__all__ = ["crear_app"]

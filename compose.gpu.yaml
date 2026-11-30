@@ -1,0 +1,11 @@
+# Perfil M con GPU NVIDIA. Se combina con docker-compose.yml (`make up`).
+
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

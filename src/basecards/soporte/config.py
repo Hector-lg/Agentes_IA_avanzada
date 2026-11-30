@@ -40,6 +40,16 @@ def cargar_predicciones_cfg() -> dict[str, Any]:
     return _leer_yaml(CONFIG_DIR / "predicciones.yaml")
 
 
+@lru_cache(maxsize=1)
+def cargar_politica() -> dict[str, Any]:
+    return _leer_yaml(CONFIG_DIR / "politica.yaml")
+
+
+@lru_cache(maxsize=1)
+def cargar_plantillas_diagnostico() -> dict[str, Any]:
+    return _leer_yaml(CONFIG_DIR / "diagnosticos" / "plantillas.yaml")
+
+
 def familia_de_strategy(strategy: str, reglas: dict[str, Any] | None = None) -> str | None:
     cfg = reglas or cargar_reglas()
     for familia, meta in cfg["familias"].items():

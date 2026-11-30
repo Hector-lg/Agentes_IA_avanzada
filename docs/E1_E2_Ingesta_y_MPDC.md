@@ -335,11 +335,12 @@ horizonte: la CQR se calibró con errores de 1 a 6 meses después de cada origen
 están a 1 mes de lo que vio el modelo. El backtest no guarda la cobertura por horizonte, así que
 esto no está medido.
 
-## 7. E2 — API del MPDC (`src/basecards/api/`, issue #10)
+## 7. E2 — API del MPDC (`src/basecards/api/rutas_mpdc.py`, issue #10)
 
-API FastAPI de solo lectura sobre el champion y el corte. Es para el Copiloto (E5, herramientas
+Rutas de solo lectura sobre el champion y el corte. Es para el Copiloto (E5, herramientas
 `modelo_curva_esperada` y `modelo_comparar_estrategias`); también la pueden usar los dashboards y el
-Agente de Soporte, que hoy lee `predicciones.parquet`.
+Agente de Soporte, que hoy lee `predicciones.parquet`. Viven en la app de la plataforma
+(`basecards.api.app`, junto a `/health` y `/copiloto/preguntar`): `montar_score_cohorte` las monta.
 
 ```powershell
 uvicorn basecards.api.app:app --host 127.0.0.1 --port 8000
@@ -352,11 +353,12 @@ uvicorn basecards.api.app:app --host 127.0.0.1 --port 8000
 | `MPDC_DIR_MODELOS` | `modelo.dir_modelos` (`artefactos/modelos/mpdc`) | raíz de los bundles |
 | `DIR_CORTES` | `ingesta.dir_cortes` (`data/cortes`) | raíz de los cortes |
 
-Al arrancar verifica el SHA-256 de cada archivo del bundle y precalcula la originación y los
-observados de cada cohorte, su banda al MOB 12 y el pronóstico M4. Si el bundle no pasa la
-verificación o falta algo, la API arranca igual: `/salud` responde 503 con el motivo y los
-endpoints del modelo responden 503. La identidad (JWT/Keycloak) y `policy.check` los agrega la
-plataforma común (E0) cuando esté lista.
+Al arrancar, el `app` que levanta uvicorn verifica el SHA-256 de cada archivo del bundle y
+precalcula la originación y los observados de cada cohorte, su banda al MOB 12 y el pronóstico M4.
+Si el bundle no pasa la verificación o falta algo, la API arranca igual: `/salud` responde 503 con
+el motivo y los endpoints del modelo responden 503. `crear_app()` no carga el MPDC salvo con
+`cargar_mpdc=True` (o con `mpdc=` en las pruebas), así las pruebas de la plataforma no leen el
+corte. Estas rutas todavía no exigen el JWT de E0.
 
 | Método | Ruta | Devuelve |
 |---|---|---|

@@ -53,7 +53,7 @@ def test_skill_real_es_valida() -> None:
     resultado = skill_validar(SKILL)
     assert resultado.valido, resultado.resumen()
     assert resultado.errores == []
-    assert {h.codigo for h in resultado.advertencias} == {"W-SKL-100", "W-SKL-101"}
+    assert resultado.advertencias == []
 
 
 def test_hash_contenido_es_estable(copia: Path) -> None:

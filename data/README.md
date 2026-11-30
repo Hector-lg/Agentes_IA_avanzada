@@ -58,8 +58,9 @@ Las bandas q05–q95 salen del contrato E2 → E3 (`config/predicciones.yaml`):
 - `fuente: parquet` → `data/predicciones/{corte}/predicciones.parquet` (lo genera
   Integrante 1 con `python -m basecards.modelo.puntuar --corte 202609`).
 
-Hoy el repositorio solo trae el mock de `202609` (MOB 0–2). Las gráficas funcionan
-con él; las bandas completas requieren el Parquet real.
+El default de `config/predicciones.yaml` es `fuente: parquet` (scoring MPDC en
+`data/predicciones/{corte}/`, local / gitignore). El mock de `202609` (MOB 0–2)
+sigue disponible con `fuente: mock` para pruebas sin el artefacto.
 
 ## Skill `rentabilidad`
 

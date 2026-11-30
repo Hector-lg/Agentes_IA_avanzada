@@ -1,0 +1,394 @@
+{
+  "version": 1,
+  "creado": "2026-11-28T00:51:22+00:00",
+  "version_basecards": "0.1.0",
+  "corte": 202609,
+  "entrenado_hasta": 202608,
+  "rapido": false,
+  "acumulado": true,
+  "features": [
+    "MOB",
+    "SCORE_ORD",
+    "VINTAGE_MES",
+    "LOG_ACCOUNTS",
+    "LINEA_PROM",
+    "UTIL_INICIAL",
+    "STRATEGY",
+    "FAMILIA",
+    "STRATEGY_SEGMENT",
+    "PRODUCT",
+    "CHANNEL",
+    "AGE_TAG"
+  ],
+  "features_m4": [
+    "MOB",
+    "SCORE_ORD",
+    "VINTAGE_MES",
+    "LOG_ACCOUNTS",
+    "LINEA_PROM",
+    "UTIL_INICIAL",
+    "STRATEGY",
+    "FAMILIA",
+    "STRATEGY_SEGMENT",
+    "PRODUCT",
+    "CHANNEL",
+    "AGE_TAG",
+    "O30_T",
+    "O30_T1",
+    "O30_T2",
+    "O30_PENDIENTE"
+  ],
+  "niveles": {
+    "STRATEGY": [
+      "14.Recalibration 1.0",
+      "15.Recalibration 2.0",
+      "DARIA 1.6",
+      "DARIA 2.0",
+      "r.Reca champ"
+    ],
+    "FAMILIA": [
+      "DARIA",
+      "Recalibration"
+    ],
+    "STRATEGY_SEGMENT": [
+      "AAC Off Us Non-Payroll",
+      "AAC Off Us Payroll",
+      "AAC On Us",
+      "Affinity",
+      "Affluent",
+      "Brands-NonPayroll-OffUs&LE",
+      "Brands-NonPayroll-OnUs",
+      "Brands-Payroll-OffUs&LE",
+      "Brands-Payroll-OnUs",
+      "Costco",
+      "Home Depot - LE",
+      "HomeDepot & Affinity",
+      "LE Commun. & NTR",
+      "LE Inq Only & No Hit",
+      "LE Thin",
+      "Priority & Affluent",
+      "Priority Qualified",
+      "Young 25-30",
+      "Young < 25"
+    ],
+    "PRODUCT": [
+      "Affinity",
+      "Beyond",
+      "Clasica",
+      "Conquista",
+      "Costco",
+      "Descubre",
+      "Explora",
+      "Home Depot",
+      "Joy",
+      "Oro",
+      "Platinum",
+      "Teleton"
+    ],
+    "CHANNEL": [
+      "Aeropuerto",
+      "Affinity",
+      "Beyond/Prestige",
+      "Branch",
+      "Costco",
+      "F2F",
+      "Home Depot",
+      "Internet",
+      "One Click",
+      "Others",
+      "TMK",
+      "Turismo"
+    ],
+    "AGE_TAG": [
+      "01| Young < 25",
+      "02| Young 25-30",
+      "03| Mature >30"
+    ]
+  },
+  "cuantiles": [
+    0.05,
+    0.5,
+    0.95
+  ],
+  "objetivos": {
+    "tasa_ncl": {
+      "numerador": "NCLAMTS",
+      "denominador": "ENRAMTS",
+      "peso": "ENRAMTS",
+      "rango": [
+        0,
+        null
+      ]
+    },
+    "tasa_over30": {
+      "numerador": "OVER30ACCTS",
+      "denominador": "ENRACCTS",
+      "peso": "ENRACCTS",
+      "rango": [
+        0,
+        1
+      ]
+    },
+    "margen_por_cuenta": {
+      "numerador": "MARGEN",
+      "denominador": "ACCOUNTS",
+      "peso": "ACCOUNTS"
+    }
+  },
+  "lgbm": {
+    "n_estimators": 600,
+    "learning_rate": 0.03,
+    "num_leaves": 31,
+    "min_child_samples": 50,
+    "subsample": 0.8,
+    "subsample_freq": 1,
+    "colsample_bytree": 0.8,
+    "random_state": 42,
+    "n_jobs": -1,
+    "verbose": -1
+  },
+  "cqr": {
+    "activo": true,
+    "tramos_mob": [
+      [
+        0,
+        3
+      ],
+      [
+        4,
+        12
+      ],
+      [
+        13,
+        99
+      ]
+    ],
+    "offsets": {
+      "tasa_ncl": {
+        "tramo": [
+          7.676362292841077e-05,
+          0.0014202712336555123,
+          0.004636304918676615
+        ],
+        "familia_tramo": {
+          "DARIA": [
+            0.003058647969737649,
+            0.03119044005870819,
+            null
+          ],
+          "Recalibration": [
+            -5.034345667809248e-05,
+            0.0008130880887620151,
+            0.004636304918676615
+          ]
+        }
+      },
+      "tasa_over30": {
+        "tramo": [
+          -7.256051958393073e-06,
+          0.0032554829958826303,
+          0.004229813348501921
+        ],
+        "familia_tramo": {
+          "DARIA": [
+            0.0004968077992089093,
+            0.05273335799574852,
+            null
+          ],
+          "Recalibration": [
+            -1.4389243006007746e-05,
+            0.002138921758159995,
+            0.004229813348501921
+          ]
+        }
+      },
+      "margen_por_cuenta": {
+        "tramo": [
+          1.2119927406311035,
+          9.859487533569336,
+          45.26506805419922
+        ],
+        "familia_tramo": {
+          "DARIA": [
+            5.783232688903809,
+            108.56607818603516,
+            null
+          ],
+          "Recalibration": [
+            0.4263874590396881,
+            7.259326934814453,
+            45.26506805419922
+          ]
+        }
+      }
+    }
+  },
+  "m4": {
+    "adelanto": 3,
+    "rezagos": 3,
+    "lgbm": {
+      "objective": "regression_l1",
+      "n_estimators": 400,
+      "learning_rate": 0.05,
+      "num_leaves": 31,
+      "min_child_samples": 50,
+      "subsample": 0.8,
+      "subsample_freq": 1,
+      "colsample_bytree": 0.8,
+      "random_state": 42,
+      "n_jobs": -1,
+      "verbose": -1
+    },
+    "residuo_q05": [
+      -0.06027335331512548,
+      -0.06131137199657923,
+      -0.01715957097465312
+    ],
+    "residuo_q95": [
+      0.052899189595688824,
+      0.099954993427168,
+      0.049885544743962916
+    ]
+  },
+  "nivel_riesgo": {
+    "horizonte_mob": 12,
+    "percentiles": {
+      "medio": 0.5,
+      "alto": 0.8,
+      "critico": 0.95
+    },
+    "umbrales": {
+      "medio": 0.07445647708624434,
+      "alto": 0.12812857207475864,
+      "critico": 0.23055425779902777
+    }
+  },
+  "horizonte_ranking_mob": 12,
+  "promocion_cfg": {
+    "cobertura_min": 0.85,
+    "cobertura_max": 0.95
+  },
+  "datos": {
+    "filas_corte": 1089833,
+    "entrenado_hasta": 202608,
+    "filas_excluidas": {
+      "perf_month_del_corte_actual": 64245,
+      "regla_critica_R14": 0,
+      "regla_critica_R15": 0,
+      "nulos": 0,
+      "exposicion_ENRACCTS_menor_a_1": 0
+    },
+    "filas_entrenamiento": 1025588,
+    "cohortes_entrenamiento": 62471,
+    "sha256_csv": "7f52a02f2a0b81debf40d0af1c69125fae7075acff68257f1e0a6b85e30ab20b",
+    "sha256_parquet": "3927f8a19e9ca3badb39953359e607f2c0881e16d623af23e33f01877926c3ad",
+    "dictamen_e1": "apto"
+  },
+  "metricas": {
+    "origenes": [
+      202602,
+      202511,
+      202508,
+      202505
+    ],
+    "objetivos": {
+      "tasa_ncl": {
+        "pinball_q05": 0.0016724643341809943,
+        "pinball_q05_curva": 0.0034022604932810374,
+        "pinball_q50": 0.0067570290550432385,
+        "pinball_q50_curva": 0.02300135141614396,
+        "pinball_q95": 0.0023960174537682117,
+        "pinball_q95_curva": 0.011920546970100662,
+        "pinball_q50_arbol": 0.009160017502519314,
+        "mae": 0.013514058110086477,
+        "rmse": 0.027544500146971747,
+        "mae_curva": 0.04600270283228792,
+        "mae_arbol": 0.018320035005038628,
+        "cobertura_cruda": 0.8563356265785265,
+        "cobertura_cruda_ponderada": 0.832612811601577,
+        "n": 1172548,
+        "mejora_pinball_q50_vs_curva_pct": 70.62333889520647,
+        "mejora_pinball_q50_vs_arbol_pct": 26.23344820918926,
+        "cobertura_cqr": 0.8972534489535328,
+        "cobertura_cqr_ponderada": 0.8877067832454408,
+        "cobertura_cqr_por_familia": {
+          "DARIA": 0.8881400763036337,
+          "Recalibration": 0.8981127780499399
+        }
+      },
+      "tasa_over30": {
+        "pinball_q05": 0.002704769155985858,
+        "pinball_q05_curva": 0.00663634277388426,
+        "pinball_q50": 0.011552619065324293,
+        "pinball_q50_curva": 0.0345167237279016,
+        "pinball_q95": 0.0032672159693861924,
+        "pinball_q95_curva": 0.012371629931169966,
+        "pinball_q50_arbol": 0.01639388125493834,
+        "mae": 0.023105238130648586,
+        "rmse": 0.03542615855393218,
+        "mae_curva": 0.0690334474558032,
+        "mae_arbol": 0.03278776250987668,
+        "cobertura_cruda": 0.8722861192446227,
+        "cobertura_cruda_ponderada": 0.8639409253317535,
+        "n": 1172548,
+        "mejora_pinball_q50_vs_curva_pct": 66.53037189625928,
+        "mejora_pinball_q50_vs_arbol_pct": 29.530909211360246,
+        "cobertura_cqr": 0.8989612987977312,
+        "cobertura_cqr_ponderada": 0.9008812986939212,
+        "cobertura_cqr_por_familia": {
+          "DARIA": 0.906990155958521,
+          "Recalibration": 0.9000328892782009
+        }
+      },
+      "margen_por_cuenta": {
+        "pinball_q05": 25.922121192529765,
+        "pinball_q05_curva": 162.34101211763044,
+        "pinball_q50": 84.1105774890677,
+        "pinball_q50_curva": 274.51934583765734,
+        "pinball_q95": 21.82401070358016,
+        "pinball_q95_curva": 38.54395857159151,
+        "pinball_q50_arbol": 171.17007858448395,
+        "mae": 168.2211549781354,
+        "rmse": 476.2918210225033,
+        "mae_curva": 549.0386916753147,
+        "mae_arbol": 342.3401571689679,
+        "cobertura_cruda": 0.8581451750420266,
+        "cobertura_cruda_ponderada": 0.8406204100614165,
+        "spearman_estrategia_segmento": 0.9915697674418604,
+        "n": 1172548,
+        "mejora_pinball_q50_vs_curva_pct": 69.36078321459784,
+        "mejora_pinball_q50_vs_arbol_pct": 50.86140160439696,
+        "cobertura_cqr": 0.8987417776947897,
+        "cobertura_cqr_ponderada": 0.886291608360388,
+        "cobertura_cqr_por_familia": {
+          "DARIA": 0.909177748511564,
+          "Recalibration": 0.8991466682811516
+        }
+      }
+    },
+    "m4": {
+      "mae": 0.013359460445598347,
+      "wape_pct": 7.3126312630201475,
+      "mape_celda_pct": 9.478604033624912,
+      "mape_agregado_pct": 1.6987688683641076,
+      "n": 431333
+    }
+  },
+  "es_champion": true,
+  "promocion": {
+    "promovido": true,
+    "motivo": "primer modelo; cobertura CQR en 85%–95%"
+  },
+  "hashes": {
+    "modelos/tasa_ncl_q05.txt": "24c0fa0822e12d354e9c5142826d1266eb71dc31b2698a08f71a292b24064432",
+    "modelos/tasa_ncl_q50.txt": "cfa049143bc55ca21713afaa4fc323181607558f73fcf420fd0aff4ea6326b6e",
+    "modelos/tasa_ncl_q95.txt": "678ab0245085c00ae1e0cc390ec2198e2c5864f712cc797d2ec4d1a186e45ebf",
+    "modelos/tasa_over30_q05.txt": "37734dde08935c1d22235745d44244b9259eeb54495685e629846eb6b3a53666",
+    "modelos/tasa_over30_q50.txt": "89cb9602b2ecb3abf106dc19cafefb0065c0aeb6d850f9c1da2f844eabaf0fee",
+    "modelos/tasa_over30_q95.txt": "8ab92f087f8ee75ba8a2dd9c5f0c3bca2f625b316a3a186dea6efb1a7da15066",
+    "modelos/margen_por_cuenta_q05.txt": "bb3b8476645e530d097eecd289b96088741f42bab0351cce46c0d69ef4c2081b",
+    "modelos/margen_por_cuenta_q50.txt": "635ec00317f23c9c6012192ad720414bb53677734bbfde7ae2afe0a57b1e8d04",
+    "modelos/margen_por_cuenta_q95.txt": "ef1058cb346e23136d0ae3158c24f28e9a323e8adc1f680074a3340823ea22ee",
+    "modelos/m4.txt": "fb8df1a10381bc78314447409420c4725b7d411742821c038d35094745e7aad4"
+  }
+}

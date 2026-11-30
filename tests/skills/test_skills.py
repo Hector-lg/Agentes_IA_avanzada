@@ -53,7 +53,7 @@ def test_skill_real_es_valida() -> None:
     resultado = skill_validar(SKILL)
     assert resultado.valido, resultado.resumen()
     assert resultado.errores == []
-    assert {h.codigo for h in resultado.advertencias} == {"W-SKL-100", "W-SKL-101"}
+    assert resultado.advertencias == []
 
 
 def test_hash_contenido_es_estable(copia: Path) -> None:
@@ -119,6 +119,20 @@ def test_expresion_fuera_de_gramatica(copia: Path) -> None:
 def test_formato_desconocido(copia: Path) -> None:
     _reemplazar(copia / "metrics.yaml", "formato: pct2", "formato: porcentaje")
     assert "E-SKL-023" in _codigos(skill_validar(copia))
+
+
+def test_columna_acumulada_inexistente(copia: Path) -> None:
+    _reemplazar(copia / "metrics.yaml", "- EXPENSES_TOTAL", "- FANTASMA")
+    assert "E-SKL-024" in _codigos(skill_validar(copia))
+
+
+def test_columna_acumulada_solo_admite_sum(copia: Path) -> None:
+    _reemplazar(
+        copia / "metrics.yaml",
+        "expresion: \"sum(ACCOUNTS)\"",
+        "expresion: \"count(EXPENSES_TOTAL)\"",
+    )
+    assert "E-SKL-024" in _codigos(skill_validar(copia))
 
 
 # ---------------------------------------------------------------------------

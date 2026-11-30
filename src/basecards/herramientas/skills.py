@@ -376,6 +376,9 @@ class MetricasDoc(BaseModel):
     skill: str | None = None
     filtro_exposicion: FiltroExposicion | None = None
     metricas: dict[str, Metrica] = Field(min_length=1)
+    # Columnas que el cubo entrega por mes y que la métrica necesita acumuladas
+    # hasta el MOB reportado (p. ej. EXPENSES_TOTAL). Solo se admiten con sum().
+    acumulados: list[str] = Field(default_factory=list)
     esperadas: Esperadas | None = None
     agrupaciones: list[str] = Field(default_factory=list)
 
@@ -399,9 +402,14 @@ class Grafica(BaseModel):
     eje_x: str | None = None
     series: list[SerieGrafica] = Field(default_factory=list)
     origen: str | None = None
+    indicador: str | None = None
     columnas: list[str] = Field(default_factory=list)
     max_filas: int | None = None
     filtro: str | None = None
+    # Corte transversal: MOB en el que se evalúa una gráfica o tabla sin eje MOB.
+    mob: int | None = None
+    # Métrica por la que se ordena (de mayor a menor) una tabla de métricas.
+    orden: str | None = None
 
     @field_validator("max_filas")
     @classmethod
@@ -718,6 +726,32 @@ def _validar_expresion(
 
 def _validar_metricas(doc: MetricasDoc, columnas: dict[str, Any], acc: _Acumulador) -> None:
     dimensiones = {n for n, c in columnas.items() if c.get("rol") == "dimension"}
+    acumulados: set[str] = set()
+    for columna in doc.acumulados:
+        if columna in acumulados:
+            acc.error(
+                "E-SKL-024",
+                f"columna acumulada duplicada '{columna}'",
+                "metrics.yaml",
+                "acumulados",
+            )
+            continue
+        acumulados.add(columna)
+        if columna not in columnas:
+            acc.error(
+                "E-SKL-024",
+                f"columna acumulada inexistente '{columna}'",
+                "metrics.yaml",
+                "acumulados",
+            )
+        elif columnas[columna].get("rol") != "metrica":
+            acc.error(
+                "E-SKL-024",
+                f"la columna acumulada '{columna}' no es una métrica del schema",
+                "metrics.yaml",
+                "acumulados",
+            )
+
     for nombre, metrica in doc.metricas.items():
         ruta = f"metricas.{nombre}"
         if metrica.formato not in FORMATOS_VALOR:
@@ -729,6 +763,18 @@ def _validar_metricas(doc: MetricasDoc, columnas: dict[str, Any], acc: _Acumulad
             )
         if metrica.expresion is not None:
             _validar_expresion(metrica.expresion, columnas, acc, f"{ruta}.expresion")
+            for columna in acumulados:
+                if re.search(
+                    rf"count\s*\(\s*{re.escape(columna)}\s*\)",
+                    metrica.expresion,
+                    re.IGNORECASE,
+                ):
+                    acc.error(
+                        "E-SKL-024",
+                        f"la columna acumulada '{columna}' solo admite sum()",
+                        "metrics.yaml",
+                        f"{ruta}.expresion",
+                    )
         for campo in ("numerador", "denominador"):
             agregado = getattr(metrica, campo)
             if agregado is None:
@@ -738,6 +784,13 @@ def _validar_metricas(doc: MetricasDoc, columnas: dict[str, Any], acc: _Acumulad
                 acc.error(
                     "E-SKL-021",
                     f"columna inexistente '{columna}'",
+                    "metrics.yaml",
+                    f"{ruta}.{campo}",
+                )
+            if agregado.count is not None and agregado.count in acumulados:
+                acc.error(
+                    "E-SKL-024",
+                    f"la columna acumulada '{agregado.count}' solo admite sum()",
                     "metrics.yaml",
                     f"{ruta}.{campo}",
                 )
@@ -825,6 +878,40 @@ def _validar_graficas(
             acc.error("E-SKL-030", "la gráfica no declara series", "charts.yaml", ruta)
         if grafica.tipo == "tabla" and not grafica.columnas:
             acc.error("E-SKL-030", "la tabla no declara columnas", "charts.yaml", ruta)
+        if grafica.indicador is not None:
+            indicadores = (
+                {indicador.metrica for indicador in doc_metricas.esperadas.indicadores}
+                if doc_metricas is not None and doc_metricas.esperadas is not None
+                else set()
+            )
+            if grafica.indicador not in indicadores:
+                acc.error(
+                    "E-SKL-033",
+                    f"indicador desconocido '{grafica.indicador}'",
+                    "charts.yaml",
+                    f"{ruta}.indicador",
+                )
+        mob_max = columnas.get("MOB", {}).get("max")
+        if grafica.mob is not None and (
+            grafica.mob < 0 or (mob_max is not None and grafica.mob > mob_max)
+        ):
+            acc.error("E-SKL-034", f"mob fuera de rango {grafica.mob}", "charts.yaml", ruta)
+        if grafica.tipo == "tabla" and grafica.origen == "metricas":
+            for columna in grafica.columnas:
+                if columna not in dimensiones and columna not in metricas:
+                    acc.error(
+                        "E-SKL-034",
+                        f"la columna '{columna}' no es dimensión ni métrica",
+                        "charts.yaml",
+                        f"{ruta}.columnas",
+                    )
+        if grafica.orden is not None and grafica.orden not in grafica.columnas:
+            acc.error(
+                "E-SKL-034",
+                f"orden '{grafica.orden}' no es una columna de la tabla",
+                "charts.yaml",
+                f"{ruta}.orden",
+            )
         for serie in grafica.series:
             if doc_metricas is not None and serie.metrica not in metricas:
                 acc.error(

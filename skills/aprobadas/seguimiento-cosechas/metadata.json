@@ -5,8 +5,8 @@
   "aprobador": "lider_riesgo1",
   "fecha_aprobacion": "2026-11-24",
   "diccionario": "base_cards@2026-11",
-  "hash_template": null,
-  "hash_contenido": "sha256:cc5fd7f4f1b796c5ae7b762f2d2a3a0cd6894ea5e14e8035b6fd7b424d9f261d",
+  "hash_template": "sha256:9570c79dd1c30ef74b499bb03e7dbf8719dad051f7e9a1588f724c7e912abded",
+  "hash_contenido": "sha256:3e1c4056115fc01240041cf24a2c5c2cc3df302a2f3755d4a1a9dc6848d41dc2",
   "salidas": [
     "pptx",
     "pdf"

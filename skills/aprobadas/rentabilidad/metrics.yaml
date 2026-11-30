@@ -1,0 +1,51 @@
+version: 1
+skill: rentabilidad
+
+filtro_exposicion:
+  columna: ENRACCTS
+  min: 200
+
+# Columnas que el cubo entrega por mes; se acumulan hasta el MOB reportado.
+acumulados:
+  - EXPENSES_TOTAL
+
+metricas:
+  margen:
+    descripcion: "REVENUE - NCLAMTS - gastos acumulados"
+    expresion: "sum(REVENUE) - sum(NCLAMTS) - sum(EXPENSES_TOTAL)"
+    formato: mxn_millones
+  margen_por_cuenta:
+    descripcion: "Margen entre cuentas originadas"
+    expresion: "(sum(REVENUE) - sum(NCLAMTS) - sum(EXPENSES_TOTAL)) / sum(ACCOUNTS)"
+    formato: mxn
+  ingreso_por_cuenta:
+    descripcion: "Ingreso acumulado entre cuentas originadas"
+    numerador: {sum: REVENUE}
+    denominador: {sum: ACCOUNTS}
+    formato: mxn
+  perdida_por_cuenta:
+    descripcion: "Pérdida neta acumulada entre cuentas originadas"
+    numerador: {sum: NCLAMTS}
+    denominador: {sum: ACCOUNTS}
+    formato: mxn
+  gasto_por_cuenta:
+    descripcion: "Gasto acumulado entre cuentas originadas"
+    numerador: {sum: EXPENSES_TOTAL}
+    denominador: {sum: ACCOUNTS}
+    formato: mxn
+  tasa_ncl:
+    descripcion: "Pérdida neta entre saldo expuesto"
+    numerador: {sum: NCLAMTS}
+    denominador: {sum: ENRAMTS}
+    formato: pct2
+  tasa_over30:
+    descripcion: "Cuentas en Over30 entre cuentas con saldo"
+    numerador: {sum: OVER30ACCTS}
+    denominador: {sum: ENRACCTS}
+    formato: pct2
+  volumen:
+    descripcion: "Cuentas originadas"
+    expresion: "sum(ACCOUNTS)"
+    formato: int
+
+agrupaciones: [VINTAGE, STRATEGY, STRATEGY_SEGMENT, MOB]

@@ -1,0 +1,15 @@
+{
+  "name": "rentabilidad",
+  "version": "1.0.0",
+  "autor": "Hector",
+  "aprobador": "pendiente",
+  "fecha_aprobacion": "2026-11-30",
+  "diccionario": "base_cards@2026-11",
+  "hash_template": "sha256:9570c79dd1c30ef74b499bb03e7dbf8719dad051f7e9a1588f724c7e912abded",
+  "hash_contenido": "sha256:49c5e40b93dcb3313f7844920e0457b26e926eddfd276f6748a8a298533646da",
+  "salidas": [
+    "pptx",
+    "pdf"
+  ],
+  "cambios": "Versión inicial"
+}

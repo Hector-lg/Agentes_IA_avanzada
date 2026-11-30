@@ -6,7 +6,7 @@
 | **Profesor** |  |
 | **Materia** | Inteligencia artificial avanzada para la ciencia de datos (TC3009C.621) |
 | **Fecha de entrega** | 13/11/2026 |
-| **Versión** | 1.1 (17/11/2026): formato Markdown; alineado con `Manual_Tecnico_Plataforma_BaseCards.md` v0.3 |
+| **Versión** | 1.2 (30/11/2026): supuestos S-01 y S-08 y fórmula de margen alineados con el corte 202609 |
 | **Documento técnico** | [`Manual_Tecnico_Plataforma_BaseCards.md`](Manual_Tecnico_Plataforma_BaseCards.md) detalla cómo se construye lo que este PRD pide |
 
 
@@ -177,7 +177,7 @@ Todas las agregaciones son razones de sumas, nunca promedios de razones. Los den
 | Activación | ENRACCTS / ACCOUNTS |
 | Línea promedio | CREDITLINESAMTS / ACCOUNTS |
 | Costo de adquisición por cuenta | EXPENSES_ACQ / ACCOUNTS, en MOB 0 |
-| Margen | REVENUE − NCLAMTS − EXPENSES_TOTAL |
+| Margen | REVENUE − NCLAMTS − Σ EXPENSES_TOTAL(m ≤ MOB) |
 | Margen por cuenta | Margen / ACCOUNTS |
 
 ### 5.4 Catálogo de reglas
@@ -245,9 +245,9 @@ El MPDC predice, para cada cohorte y cada MOB, tres indicadores con un intervalo
 
 El MPDC predice tres indicadores:
 
-- tasa NCL del mes = NCLAMTS / ENRAMTS;
+- tasa NCL = NCLAMTS / ENRAMTS (NCLAMTS acumulada al MOB, S-01);
 - tasa Over30 = OVER30ACCTS / ENRACCTS;
-- margen por cuenta = (REVENUE − NCLAMTS − EXPENSES_TOTAL) / ACCOUNTS.
+- margen por cuenta = (REVENUE − NCLAMTS − Σ EXPENSES_TOTAL(m ≤ MOB)) / ACCOUNTS.
 
 La **curva esperada** es la secuencia de valores predichos (cuantil 0.50) por MOB, con su banda (cuantiles 0.05 y 0.95). Es un análisis de vintage: el desempeño de una cartera depende de la edad de la cuenta (MOB), de la cosecha (VINTAGE) y del mes calendario. Separar esas tres dimensiones es la base del modelado de vintage en crédito al consumo (Breeden, 2007).
 
@@ -906,7 +906,7 @@ Estos elementos quedan fuera de las 2 semanas y forman la siguiente etapa del si
 | Familia de estrategia | Agrupación de estrategias: Recalibration (incluye r.Reca champ) o DARIA |
 | GCL | Pérdida bruta (*Gross Credit Loss*): saldo que el banco castiga |
 | Línea base de calidad | Reglas que ya fallan en el CSV original, medidas antes de cualquier prueba |
-| Margen | REVENUE − NCLAMTS − EXPENSES_TOTAL |
+| Margen | REVENUE − NCLAMTS − Σ EXPENSES_TOTAL(m ≤ MOB) |
 | MOB | *Month on Book*: meses desde la apertura; 0 es el mes de apertura |
 | NCL | Pérdida neta (*Net Credit Loss*): GCL menos recuperaciones |
 | Over30 | Cuentas con más de 30 días de atraso |
@@ -1076,14 +1076,14 @@ El diseño toma como ciertas estas decisiones. Todo lo que el equipo no puede co
 
 | ID | Supuesto | Qué se configura si es distinto |
 |---|---|---|
-| S-01 | Over30, GCL, NCL y recuperaciones son valores del mes, no acumulados. El sistema revisa si las series se comportan como acumuladas y avisa al analista | Parámetro `acumulado` de `config/indicadores.yaml` |
+| S-01 | Over30, GCL, NCL, recuperaciones y REVENUE vienen acumulados al MOB; los gastos son del mes. En el corte 202609 esas series nunca decrecen. Por eso el margen resta los gastos acumulados. El sistema vuelve a revisarlo en cada corte y avisa al analista | Parámetro `acumulado` de `config/indicadores.yaml` |
 | S-02 | REVENUE y EXPENSES_TOTAL corresponden a todas las cuentas de la cohorte. La mención «de las cuentas que se fueron a Over30» del diccionario se trata como error de redacción, porque así lo implican la fórmula de EXPENSES_TOTAL y la del margen | Fórmula de margen en `config/indicadores.yaml` |
 | S-03 | Denominadores: ENRAMTS para tasas por saldo, ENRACCTS para tasas por cuentas y ACCOUNTS para el margen por cuenta | `config/indicadores.yaml` |
 | S-04 | «Positivo» en el diccionario significa mayor o igual a cero, como indica el valor mínimo 0 | Reglas R-04 |
 | S-05 | La fecha de corte (202609) es un metadato del corte, no una columna | Parámetro `FECHA_CORTE` |
 | S-06 | El CSV trae los nombres de variable como encabezados. El cargador acepta también los códigos `dummiN` mediante un archivo de mapeo; MOB, que no tiene código en el diccionario, se identifica por su nombre | `config/mapeo_columnas.yaml` |
 | S-07 | Un archivo es un corte; el corte anterior se deriva del mismo archivo | Parámetros de ingesta |
-| S-08 | Los datos son sintéticos con la estructura real del cubo; las métricas del MPDC validan el método, no la cartera real | — |
+| S-08 | Los datos son sintéticos, con la estructura real del cubo y basados en datos reales de México; las métricas del MPDC validan el método, no la cartera real. Que ninguna cohorte del corte 202609 sea rentable (margen por cuenta negativo) se atribuye a que son sintéticos. El equipo no puede confirmarlo directamente con el negocio | — |
 | S-09 | El rol `lider_riesgo` aprueba skills nuevas; en el proyecto lo ejerce el profesor o un integrante designado | Rol en Keycloak |
 | S-10 | El escalamiento crítico usa notificación en el portal y correo (SMTP; bandeja de pruebas en el Tec), con webhook configurable para Teams | `config/politica.yaml` |
 | S-11 | El sistema de tickets del banco es desconocido: el sistema es agnóstico y replica por MCP o REST en modo espejo | `config/tickets.yaml` |

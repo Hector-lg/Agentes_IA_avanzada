@@ -43,6 +43,7 @@ graficas:
     nativa: true
     titulo: "Cohortes fuera del intervalo esperado"
     origen: modelo_curva_esperada
+    indicador: tasa_ncl
     columnas: [VINTAGE, STRATEGY, MOB, observado, q50, desviacion]
     max_filas: 10
     filtro: "fuera_de_intervalo = true"

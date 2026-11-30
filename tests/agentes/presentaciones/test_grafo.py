@@ -63,7 +63,7 @@ def _dependencias(tmp_path: Path, *, verificacion=None, llamadas=None):
         ruta.write_bytes(b"pptx-falso")
         return ruta
 
-    def verificar(_archivo, _metricas):
+    def verificar(_archivo, _metricas, **_kwargs):
         if verificacion is not None:
             return verificacion
         return SimpleNamespace(

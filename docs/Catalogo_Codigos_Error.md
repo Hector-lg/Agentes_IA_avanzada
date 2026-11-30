@@ -174,7 +174,7 @@ Eso no es un `E-VER-*`: es un resultado de negocio que obliga a corregir la narr
 | `E-PPT-001` | `pptx_ensamblar` | No existe la carpeta de la skill | Nombre mal escrito o skill no aprobada | Verificar el nombre y que la skill esté en `skills/aprobadas/` |
 | `E-PPT-002` | Carga de branding y plantilla | Falta el branding o la plantilla, no se pueden leer, el branding no es un mapa YAML, un color es inválido o la plantilla no abre | Configuración incompleta, YAML mal formado o archivo `.pptx` dañado | Revisar `config/branding/banamex.yaml`, los colores `#RRGGBB` y la plantilla base |
 | `E-PPT-003` | Apertura de plantilla y placeholders | La plantilla no tiene los layouts requeridos (`Portada`, `Titulo_y_Grafica`, `Dos_Columnas`, `Tabla`, `Cierre`) o falta un placeholder | Plantilla editada o versión equivocada | Usar la plantilla institucional con los cinco layouts y sus placeholders |
-| `E-PPT-010` | `_leer_secciones_skill` | Falta `SKILL.md`, no se puede leer, no declara las 7 secciones del contrato o una sección declara otro recurso | Skill incompleta o desalineada con el contrato de presentación | Corregir `SKILL.md`: 7 secciones en orden y el recurso indicado en cada una |
+| `E-PPT-010` | `leer_secciones_skill` | Falta `SKILL.md`, no se puede leer, declara menos de cuatro secciones, repite una o una sección intermedia no nombra su gráfica o tabla | Skill incompleta | Declarar portada, resumen, secciones con `recurso` entre comillas invertidas y cierre |
 | `E-PPT-011` | `_cargar_charts` | Falta `charts.yaml`, no se puede leer o no cumple el esquema | YAML mal formado o gráfica/tabla mal declarada | Corregir `charts.yaml` según el esquema de `GraficasDoc` |
 | `E-PPT-020` | Validación de contenido | La estructura del contenido es inválida: una sección no es un mapa, tiene claves no soportadas, las viñetas no son lista de textos, faltan las dos columnas del resumen, una nota no es texto o `contenido`/`graficas` no son mapas | El JSON narrativo no respeta el contrato de la sección | Revisar las claves permitidas de cada sección y el tipo de cada valor |
 | `E-PPT-021` | `_titulo_texto`, portada | Una sección o la portada tiene título vacío | El LLM o el insumo no proporcionó título | Escribir un título no vacío |
@@ -252,9 +252,12 @@ Eso no es un `E-VER-*`: es un resultado de negocio que obliga a corregir la narr
 | `E-SKL-021` | `_validar_metricas`, `_validar_graficas` | Una métrica, agrupación, indicador o serie referencia una columna o métrica inexistente | Nombre mal escrito o schema incompleto | Corregir la referencia o declarar la columna/métrica |
 | `E-SKL-022` | `_validar_expresion` | La expresión de una métrica es inválida: carácter no permitido, expresión vacía, paréntesis desbalanceados, función sin paréntesis o función no permitida | Fórmula mal escrita o uso de una función fuera de `sum` y `count` | Corregir la expresión; solo se admiten columnas, números, `+ - * /`, paréntesis, `sum` y `count` |
 | `E-SKL-023` | `_validar_metricas` | Una métrica usa un formato desconocido | Formato fuera de `pct1`, `pct2`, `mxn`, `mxn_millones`, `int` | Usar uno de los formatos permitidos |
+| `E-SKL-024` | `_validar_metricas` | Una columna de `acumulados` no existe, no es una métrica del schema, está duplicada o se usa con `count()` | La lista de columnas acumuladas contradice el schema o el DSL | Declarar una columna de tipo métrica y usarla solo con `sum()` |
 | `E-SKL-030` | `_cargar_yaml`, `_validar_graficas` | `charts.yaml` no es YAML válido, no cumple el modelo `GraficasDoc`, una gráfica no declara series o una tabla no declara columnas | YAML mal formado o gráfica/tabla incompleta | Corregir `charts.yaml` |
 | `E-SKL-031` | `_validar_graficas` | Una serie usa una métrica que no existe en `metrics.yaml` | Nombre mal escrito o métrica no declarada | Corregir el nombre o declarar la métrica |
 | `E-SKL-032` | `_validar_graficas` | La configuración de la gráfica es inconsistente: un tipo nativo no está marcado como nativo, un tipo de imagen no usa `matplotlib` o `eje_x` no es dimensión | `charts.yaml` contradice el tipo de gráfica o el schema | Corregir `nativa`, `motor` o `eje_x` |
+| `E-SKL-033` | `_validar_graficas` | Una tabla declara un `indicador` que no está en `esperadas` | Nombre mal escrito | Usar la métrica de un indicador declarado |
+| `E-SKL-034` | `_validar_graficas` | `mob` fuera de rango, una columna de tabla `origen: metricas` que no es dimensión ni métrica, u `orden` que no es columna | `charts.yaml` contradice el schema | Corregir `mob`, `columnas` u `orden` |
 | `E-SKL-040` | `_validar_marcadores` | Un marcador de `SKILL.md` tiene formato inválido, métrica inexistente, cohorte inválida, MOB inválido o fuera de rango, o formato desconocido | El texto de la skill usa marcadores que no se podrán sustituir | Corregir el marcador: `{{m.metrica.AAAAMM.MOBn|formato}}` |
 | `E-SKL-050` | `_cargar_metadata` | `metadata.json` no es JSON válido o no cumple el modelo `MetadataSkill` | JSON mal formado o campos faltantes | Corregir `metadata.json` |
 | `E-SKL-051` | `_validar_integridad` | El hash de contenido no coincide, el hash de la plantilla no coincide o se declaró `hash_template` sin `template.pptx` | Los archivos cambiaron después de firmar la skill | Recalcular `hash_contenido` y `hash_template` con las funciones del módulo |
@@ -283,7 +286,7 @@ Eso no es un `E-VER-*`: es un resultado de negocio que obliga a corregir la narr
 | `E-MET-012` | Parser y validación | Una columna no existe en el schema o es inválida | Nombre mal escrito o columna no declarada | Corregir el nombre o declarar la columna |
 | `E-MET-013` | Parser | Se usó una función no permitida | Solo se admite `sum` y `count` | Cambiar la función o calcularlo en otra métrica |
 | `E-MET-014` | Validación de métricas | El formato de una métrica es desconocido | Formato fuera de los permitidos | Usar `pct1`, `pct2`, `mxn`, `mxn_millones` o `int` |
-| `E-MET-020` | Carga de datos | La fuente es inválida: no existe, la extensión no está soportada, el nombre de tabla es inválido, DuckDB no tiene tablas, tiene varias tablas sin `tabla` o no se pudo abrir | Ruta, extensión o tabla equivocada | Usar `.parquet`, `.csv`, `.duckdb` o `.db`; indicar `tabla` si hay varias |
+| `E-MET-020` | Carga de datos | La fuente es inválida: no existe, `BASECARDS_CORTE` no es `AAAAMM` o no tiene archivo, la extensión no está soportada, el nombre de tabla es inválido, DuckDB no tiene tablas, tiene varias tablas sin `tabla` o no se pudo abrir | Ruta, corte, extensión o tabla equivocada | Usar `.parquet`, `.csv`, `.duckdb` o `.db`; indicar `tabla` si hay varias |
 | `E-MET-021` | Ejecución de DuckDB | La consulta falló | Columna/tipo incompatible, dato corrupto o error de DuckDB | Revisar el mensaje, el schema y la fuente de datos |
 
 ---
@@ -362,3 +365,15 @@ Las advertencias no bloquean la validación, pero indican que la skill puede mej
 | `E-SKL` | `skills.py` | `SkillError` | Validación de la skill, lectura y búsqueda |
 | `E-MET` | `metricas.py` | `MetricaError` | Carga de la skill, DSL, columnas, fuente de datos y consulta DuckDB |
 | `E-MAR` | `marcadores.py` | `MarcadorError` | Formato, valor no numérico o marcador sin valor; se traduce a `E-PPT/DOC/XLS-030` |
+
+## Gráficas (`E-GRF-*`, `graficas.py`)
+
+| Código | Qué significa |
+|---|---|
+| `E-GRF-001` | Falta la skill o un archivo, o es inválido |
+| `E-GRF-002` | La gráfica no está en `charts.yaml` o está incompleta |
+| `E-GRF-003` | Faltan métricas o filas para construir la gráfica |
+| `E-GRF-004` | No se pueden resolver las predicciones |
+| `E-GRF-005` | La agrupación o el eje no son válidos |
+| `E-GRF-007` | Origen, columna o filtro de tabla no soportado |
+| `E-GRF-008` | Error al consultar las predicciones |

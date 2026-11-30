@@ -466,6 +466,15 @@ def _abrir_fuente(
     return conexion, fuente, [str(ruta)]
 
 
+def _filtro_maduras(fuente: str, mob: int) -> str:
+    """Limita la consulta a las cosechas que ya alcanzaron ``mob``.
+
+    Sin esto, al acumular gastos sobre varias cosechas, las jóvenes aportarían
+    gastos a MOB tempranos sin aportar el ingreso ni la pérdida del MOB reportado.
+    """
+    return f'"VINTAGE" IN (SELECT DISTINCT "VINTAGE" FROM {fuente} WHERE "MOB" = {mob})'
+
+
 def _validar_rango(mob_min: int, mob_max: int) -> None:
     for valor in (mob_min, mob_max):
         if isinstance(valor, bool) or not isinstance(valor, int):
@@ -588,17 +597,31 @@ def metricas_calcular(
 
     fuente_ruta = _ruta_datos(datos)
     conexion, fuente, parametros = _abrir_fuente(fuente_ruta, tabla)
-    sql = (
-        f'WITH agregado AS (SELECT "MOB", {", ".join(seleccion)} FROM {fuente} '
-        f'WHERE {" AND ".join(filtros)} GROUP BY "MOB") '
-        f'SELECT "MOB", {", ".join(columnas_metricas)} FROM agregado '
-        f'WHERE "MOB" BETWEEN {mob_min} AND {mob_max}'
-    )
-    if filtro_exposicion is not None:
-        sql += f" AND {filtro_exposicion}"
-    sql += ' ORDER BY "MOB"'
+    # Con varias cosechas y columnas acumuladas, cada MOB se calcula solo con las
+    # cosechas que ya llegaron a él.
+    por_madurez = cohorte == "todas" and bool(acumulados) and "VINTAGE" in nombres
+    if por_madurez:
+        rangos = [(mob, mob) for mob in range(mob_min, mob_max + 1)]
+    else:
+        rangos = [(mob_min, mob_max)]
+    filas: list[tuple[Any, ...]] = []
     try:
-        filas = conexion.execute(sql, parametros).fetchall()
+        for desde, hasta in rangos:
+            condiciones = list(filtros)
+            valores = list(parametros)
+            if por_madurez:
+                condiciones.append(_filtro_maduras(fuente, hasta))
+                valores += parametros
+            sql = (
+                f'WITH agregado AS (SELECT "MOB", {", ".join(seleccion)} FROM {fuente} '
+                f'WHERE {" AND ".join(condiciones)} GROUP BY "MOB") '
+                f'SELECT "MOB", {", ".join(columnas_metricas)} FROM agregado '
+                f'WHERE "MOB" BETWEEN {desde} AND {hasta}'
+            )
+            if filtro_exposicion is not None:
+                sql += f" AND {filtro_exposicion}"
+            sql += ' ORDER BY "MOB"'
+            filas += conexion.execute(sql, valores).fetchall()
     except duckdb.Error as exc:
         raise MetricaError(
             "E-MET-021", f"error al ejecutar la consulta: {exc}", "metrics.yaml"
@@ -721,6 +744,16 @@ def metricas_agrupar(
     conexion, fuente, parametros = _abrir_fuente(fuente_ruta, tabla)
     grupo_interno = ", ".join(f'"{columna}"' for columna in columnas_internas)
     grupo_externo = ", ".join(f'"{columna}"' for columna in columnas_grupo)
+    # El parámetro de la fuente aparece una vez más en la subconsulta de madurez.
+    if (
+        cohorte == "todas"
+        and acumulados
+        and not con_mob
+        and "VINTAGE" not in dimensiones
+        and "VINTAGE" in nombres
+    ):
+        filtros.append(_filtro_maduras(fuente, mob_tope))
+        parametros = parametros * 2
     sql = (
         f'WITH agregado AS (SELECT {grupo_interno}, {", ".join(seleccion)} FROM {fuente} '
         f'WHERE {" AND ".join(filtros)} GROUP BY {grupo_interno}) '

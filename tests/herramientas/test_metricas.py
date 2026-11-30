@@ -401,3 +401,21 @@ def test_rechaza_corte_inexistente(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     with pytest.raises(MetricaError) as exc:
         metricas_calcular(SKILL, "202401", 0, 0)
     assert _codigo(exc) == "E-MET-020"
+
+
+def test_todas_solo_acumula_cosechas_que_llegaron_al_mob(tmp_path: Path) -> None:
+    """Una cosecha joven no debe aportar gastos a un MOB que todavía no alcanza."""
+    filas = [
+        "VINTAGE,STRATEGY,MOB,ACCOUNTS,ENRACCTS,ENRAMTS,OVER30ACCTS,NCLAMTS,REVENUE,EXPENSES_TOTAL"
+    ]
+    filas += ["202401,A,0,300,300,1000,0,0,0,100", "202401,A,1,300,300,1000,0,0,500,10"]
+    filas += ["202402,A,0,300,300,1000,0,0,0,999"]
+    archivo = tmp_path / "cubo.csv"
+    archivo.write_text(chr(10).join(filas) + chr(10), encoding="utf-8")
+    skill = Path(__file__).resolve().parents[2] / "skills" / "aprobadas" / "seguimiento-cosechas"
+
+    total = metricas_calcular(skill, "todas", 1, 1, datos=archivo)
+    assert total["{{m.margen.todas.MOB1|mxn_millones}}"] == pytest.approx(500 - 110)
+
+    por_estrategia = metricas_agrupar(skill, "todas", 1, 32, ["STRATEGY"], datos=archivo)
+    assert por_estrategia[0]["margen"] == pytest.approx(500 - 110)

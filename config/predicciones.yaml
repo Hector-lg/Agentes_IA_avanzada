@@ -1,5 +1,5 @@
 # Contrato de predicciones_cohorte (E2 → E3). Integrante 2 lee esto en K-01.
-# fuente: mock | parquet | postgres (postgres = Día 6 / Integrante 1)
+# fuente: mock | parquet | postgres (tabla predicciones_cohorte en APP_DB_URL, issue #12)
 
 fuente: mock
 corte_default: 202609

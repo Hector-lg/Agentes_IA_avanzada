@@ -14,7 +14,10 @@ Escribe en `data/predicciones/{corte}/` (la carpeta de `ruta_parquet` en config/
 Antes de puntuar se verifica el SHA-256 de cada archivo del bundle. Con un corte `no apto` en la
 validación E1 no se puntúa (PRD §4: E1 pasa a E2 solo sin fallas críticas), salvo con `forzar`.
 
-CLI: python -m basecards.modelo.puntuar --corte 202609 [--version N] [--forzar]
+Con `transporte` (el CLI lo activa), además copia las predicciones a Postgres si `APP_DB_URL` está
+en el entorno y publica el evento en Redis si está `REDIS_URL` (`basecards.modelo.persistencia`).
+
+CLI: python -m basecards.modelo.puntuar --corte 202609 [--version N] [--forzar] [--sin-transporte]
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ import numpy as np
 import pandas as pd
 
 from basecards.ingesta.corte import leer_corte, leer_manifiesto, perf_month, sha256_archivo
+from basecards.modelo import persistencia
 from basecards.modelo.bundle import MPDC, ruta_version, verificar_bundle
 from basecards.modelo.config import LLAVE_COHORTE, LLAVE_FILA, resolver
 from basecards.modelo.features import agregar_rezagos_over30, construir_tabla, filas_a_mob
@@ -297,8 +301,13 @@ def puntuar(
     dir_modelos: str | Path | None = None,
     dir_salida: str | Path | None = None,
     forzar: bool = False,
+    transporte: bool = False,
 ) -> dict[str, Any]:
-    """Corte → bundle verificado → 4 Parquet de salida → evento `predicciones_listas`."""
+    """Corte → bundle verificado → 4 Parquet de salida → evento `predicciones_listas`.
+
+    Con `transporte`, también Postgres y Redis si están configurados (`postgres` y `redis` en el
+    evento: None si no lo están).
+    """
     t0 = time.perf_counter()
     ruta = ruta_version(version, dir_modelos)
     alterados = verificar_bundle(ruta)
@@ -373,9 +382,13 @@ def puntuar(
         "archivos": archivos,
         "resumen": resumen,
     }
+    if transporte:
+        evento["postgres"] = persistencia.persistir(salida, int(corte))
     (salida / NOMBRE_EVENTO).write_text(
         json.dumps(evento, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    if transporte:
+        evento["redis"] = persistencia.publicar(evento)
     log.info("Evento predicciones_listas en %s (%.0fs)", salida, resumen["duracion_s"])
     return evento
 
@@ -394,6 +407,9 @@ def main(argv: list[str] | None = None) -> int:
         "--dir-salida", default=None, help="Raíz de las salidas (por defecto data/predicciones)"
     )
     p.add_argument("--forzar", action="store_true", help="Puntúa aunque el dictamen sea 'no apto'")
+    p.add_argument(
+        "--sin-transporte", action="store_true", help="No escribe en Postgres ni publica en Redis"
+    )
     args = p.parse_args(argv)
     for s in (sys.stdout, sys.stderr):
         if hasattr(s, "reconfigure"):
@@ -408,11 +424,13 @@ def main(argv: list[str] | None = None) -> int:
             dir_modelos=args.dir_modelos,
             dir_salida=args.dir_salida,
             forzar=args.forzar,
+            transporte=not args.sin_transporte,
         )
     except (PuntuacionError, FileNotFoundError) as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
-    print(json.dumps(evento["resumen"], ensure_ascii=False, indent=2))
+    transporte = {k: evento[k] for k in ("postgres", "redis") if evento.get(k) is not None}
+    print(json.dumps({**evento["resumen"], **transporte}, ensure_ascii=False, indent=2))
     return 0
 
 

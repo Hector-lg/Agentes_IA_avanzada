@@ -241,7 +241,7 @@ def test_cli_puntuar_y_corte_no_apto(modelo_entrenado, tmp_path, capsys):
     m["validacion"] = {"dictamen": "no apto"}
     manifiesto.write_text(json.dumps(m), encoding="utf-8")
     args = ["--corte", "202609", "--dir-cortes", str(cortes), "--dir-modelos", str(dir_modelos)]
-    args += ["--dir-salida", str(tmp_path / "salida")]
+    args += ["--dir-salida", str(tmp_path / "salida"), "--sin-transporte"]  # sin Postgres/Redis
     assert main_puntuar(args) == 2 and "no apto" in capsys.readouterr().err
     assert not (tmp_path / "salida").exists()
     assert main_puntuar([*args, "--forzar"]) == 0

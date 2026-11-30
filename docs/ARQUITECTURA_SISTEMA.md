@@ -217,7 +217,7 @@ La API valida el token JWT y crea un `RunContext` (contexto de ejecución) con `
 
 `policy.check` (verificación de permisos) comprueba catálogo de herramientas, rol, efecto, límites, consultas de solo lectura, confianza y prioridad. `herramienta_segura` (envoltorio de cada herramienta) registra el resultado y acota la salida; `herramientas_de` entrega a cada agente solo su lista permitida; `registrar_regla` y `suscribir_bitacora` son los puntos de extensión para la política de tickets y la auditoría. `PostgresSaver` (checkpoint en PostgreSQL) guarda el estado; `PostgresStore` (almacén de preferencias) guarda las elecciones del usuario; `archivar_checkpoints` aplica la retención de 30 días; `ensamblar_contexto` ordena y acota el texto que recibe el LLM.
 
-La API expone `GET /health`, `POST /copiloto/preguntar` y `POST /aprobaciones/{id}`; `montar_score_cohorte` agrega las rutas del MPDC (sección 2.5), que todavía no exigen JWT. El supervisor de intención se referencia en `src/basecards/agentes/supervisor.py (pendiente / archivo)` y clasifica mensajes de texto libre con salida estructurada; los eventos se enrutan por código.
+La API expone `GET /health`, `POST /copiloto/preguntar` y `POST /aprobaciones/{id}`; `montar_score_cohorte` agrega las rutas del MPDC (sección 2.5), que exigen el mismo JWT salvo `/salud`. El supervisor de intención se referencia en `src/basecards/agentes/supervisor.py (pendiente / archivo)` y clasifica mensajes de texto libre con salida estructurada; los eventos se enrutan por código.
 
 ### 3.3 Soporte de datos: ingesta, desviaciones y tickets
 

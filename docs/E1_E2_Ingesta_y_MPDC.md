@@ -363,7 +363,8 @@ precalcula la originación y los observados de cada cohorte, su banda al MOB 12 
 Si el bundle no pasa la verificación o falta algo, la API arranca igual: `/salud` responde 503 con
 el motivo y los endpoints del modelo responden 503. `crear_app()` no carga el MPDC salvo con
 `cargar_mpdc=True` (o con `mpdc=` en las pruebas), así las pruebas de la plataforma no leen el
-corte. Estas rutas todavía no exigen el JWT de E0.
+corte. Salvo `/salud`, exigen el JWT de Keycloak con un rol de la plataforma (issue #12):
+sin token responden 401 y sin rol, 403. La identidad se valida antes que el modelo.
 
 | Método | Ruta | Devuelve |
 |---|---|---|

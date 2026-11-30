@@ -7,7 +7,10 @@ MPDC_VERSION (champion o un número), MPDC_DIR_MODELOS (modelo.dir_modelos) y DI
 
 De solo lectura. Al cargar, verifica el SHA-256 del bundle (si no pasa, no carga el modelo) y
 precalcula originación, observados, banda al MOB 12 y M4 de cada cohorte del corte, así que cada
-solicitud solo predice los MOB de una cohorte. Todavía no exigen el JWT de E0.
+solicitud solo predice los MOB de una cohorte.
+
+Salvo `/salud`, las rutas exigen el JWT de Keycloak con un rol de la plataforma
+(`basecards.api.auth.obtener_contexto`, igual que el Copiloto): sin token, 401; sin rol, 403.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from basecards.api import esquemas
+from basecards.api.auth import obtener_contexto
 from basecards.api.esquemas import AAAAMM, SolicitudScore
 from basecards.ingesta.corte import leer_corte, leer_manifiesto
 from basecards.modelo import puntuar
@@ -148,6 +152,8 @@ def _con_modelo(e: Annotated[Estado, Depends(_estado)]) -> Estado:
 EstadoDep = Annotated[Estado, Depends(_estado)]
 ModeloDep = Annotated[Estado, Depends(_con_modelo)]
 router = APIRouter()
+# La identidad se valida antes que el modelo: un token inválido da 401 aunque no haya MPDC
+CON_JWT = [Depends(obtener_contexto)]
 
 
 def _registros(df: pd.DataFrame) -> list[dict[str, Any]]:
@@ -180,7 +186,7 @@ def salud(e: EstadoDep, response: Response) -> dict[str, Any]:
     }
 
 
-@router.get("/modelo")
+@router.get("/modelo", dependencies=CON_JWT)
 def modelo(e: ModeloDep) -> dict[str, Any]:
     """Metadatos del champion: datos, métricas del backtest, umbrales de riesgo y su ficha."""
     m = e.mpdc.meta
@@ -193,7 +199,7 @@ def modelo(e: ModeloDep) -> dict[str, Any]:
     }
 
 
-@router.get("/ranking-estrategias", response_model=esquemas.RespuestaRanking)
+@router.get("/ranking-estrategias", response_model=esquemas.RespuestaRanking, dependencies=CON_JWT)
 def ranking(
     e: ModeloDep,
     vintage_desde: Annotated[AAAAMM | None, Query(examples=[202511])] = None,
@@ -220,7 +226,7 @@ def ranking(
     return {"modelo": e.mpdc.info(), "horizonte_mob": h, "total": len(r), "ranking": filas}
 
 
-@router.get("/cohortes", response_model=esquemas.RespuestaCohortes)
+@router.get("/cohortes", response_model=esquemas.RespuestaCohortes, dependencies=CON_JWT)
 def cohortes(
     e: ModeloDep,
     strategy: str | None = None,
@@ -295,7 +301,7 @@ def _escalar(nivel: str, minimo: str) -> str:
     return NIVELES[max(NIVELES.index(nivel), NIVELES.index(minimo))]
 
 
-@router.post("/score-cohorte", response_model=esquemas.RespuestaScore)
+@router.post("/score-cohorte", response_model=esquemas.RespuestaScore, dependencies=CON_JWT)
 def score_cohorte(sol: SolicitudScore, e: ModeloDep) -> dict[str, Any]:
     """Curva esperada de NCL, Over30 y margen de una cohorte, con desviación, drivers y M4.
 

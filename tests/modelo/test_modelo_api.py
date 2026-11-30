@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import shutil
+from datetime import UTC, datetime, timedelta
 
+import jwt
 import numpy as np
 import pandas as pd
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
 from basecards.api.app import crear_app
@@ -263,16 +266,35 @@ CURVAS = {
 }
 
 
+SETTINGS = Settings(_env_file=None, perfil="S")
+CLAVE = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+def _token(clave=CLAVE, **claims) -> str:
+    """JWT RS256 como los de Keycloak; `None` quita un claim y el resto lo reemplaza."""
+    ahora = datetime.now(UTC)
+    cuerpo = {"iss": SETTINGS.oidc_issuer, "sub": "usr-1", "area": "riesgo", "roles": ["analista"]}
+    cuerpo |= {"iat": ahora, "exp": ahora + timedelta(hours=1)}
+    for k, v in claims.items():
+        cuerpo.pop(k) if v is None else cuerpo.update({k: v})
+    return jwt.encode(cuerpo, clave, algorithm="RS256")
+
+
+def _jwt(**claims) -> dict[str, str]:
+    return {"Authorization": f"Bearer {_token(**claims)}"}
+
+
 def _app(**kwargs):
     """App de la plataforma (basecards.api.app) sin LLM ni red, con el MPDC que se le pase."""
-    return crear_app(Settings(_env_file=None, perfil="S"), verificar=lambda *_a, **_k: 1, **kwargs)
+    verificar = lambda *_a, **_k: 1
+    return crear_app(SETTINGS, verificar=verificar, clave_jwt=CLAVE.public_key(), **kwargs)
 
 
 @pytest.fixture(scope="module")
 def api(modelo_entrenado):
     _, dir_modelos, dir_cortes = modelo_entrenado
     estado = cargar_estado(202609, dir_modelos=dir_modelos, dir_cortes=dir_cortes)
-    return TestClient(_app(mpdc=estado)), estado
+    return TestClient(_app(mpdc=estado), headers=_jwt()), estado
 
 
 @pytest.fixture(scope="module")
@@ -437,14 +459,15 @@ def test_api_sin_modelo(modelo_entrenado, tmp_path, monkeypatch):
     r = c.get("/salud")
     assert r.status_code == 503 and r.json()["integridad_ok"] is False
     assert r.json()["archivos_alterados"] == ["modelos/m4.txt"]
-    assert c.post("/score-cohorte", json={"cohorte": COHORTE_NUEVA}).status_code == 503
+    cuerpo = {"cohorte": COHORTE_NUEVA}
+    assert c.post("/score-cohorte", json=cuerpo, headers=_jwt()).status_code == 503
 
     # Desde las variables de entorno, como la levanta uvicorn (app = crear_app(cargar_mpdc=True))
     monkeypatch.setenv("MPDC_DIR_MODELOS", str(tmp_path / "vacio"))
     with TestClient(_app(cargar_mpdc=True)) as c:
         r = c.get("/salud")
         assert r.status_code == 503 and "FileNotFoundError" in r.json()["error"]
-        assert c.get("/ranking-estrategias").status_code == 503
+        assert c.get("/ranking-estrategias", headers=_jwt()).status_code == 503
     monkeypatch.setenv("MPDC_DIR_MODELOS", str(dir_modelos))
     monkeypatch.setenv("DIR_CORTES", str(dir_cortes))
     monkeypatch.setenv("FECHA_CORTE", "202609")
@@ -453,3 +476,27 @@ def test_api_sin_modelo(modelo_entrenado, tmp_path, monkeypatch):
         assert s["estado"] == "ok" and s["integridad_ok"] is True and s["corte"] == 202609
     with TestClient(_app()) as c:  # sin cargar_mpdc (pruebas de la plataforma) no lee el corte
         assert c.get("/salud").status_code == 503
+
+
+def test_api_exige_jwt_salvo_en_salud(api):
+    """Sin token 401, sin rol de la plataforma 403; /salud es pública como /health."""
+    c, _ = api
+    sin = {"Authorization": ""}
+    cuerpo = {"cohorte": COHORTE_NUEVA}
+    for metodo, ruta in [
+        ("get", "/modelo"),
+        ("get", "/ranking-estrategias"),
+        ("get", "/cohortes"),
+        ("post", "/score-cohorte"),
+    ]:
+        kw = {"json": cuerpo} if metodo == "post" else {}
+        assert getattr(c, metodo)(ruta, headers=sin, **kw).status_code == 401, ruta
+    assert (
+        c.post("/score-cohorte", json=cuerpo, headers=_jwt(roles=["invitado"])).status_code == 403
+    )
+    vencido = _jwt(exp=datetime.now(UTC) - timedelta(minutes=1))
+    assert c.get("/modelo", headers=vencido).status_code == 401
+    otra = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    ajeno = {"Authorization": f"Bearer {_token(clave=otra)}"}
+    assert c.get("/cohortes", headers=ajeno).status_code == 401
+    assert c.get("/salud", headers=sin).status_code == 200

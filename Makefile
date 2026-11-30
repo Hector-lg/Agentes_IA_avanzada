@@ -6,7 +6,7 @@
 
 COMPOSE := docker compose -f docker-compose.yml
 
-.PHONY: modelos up up-ligero up-ligero-host down logs init smoke
+.PHONY: modelos up up-ligero up-ligero-host down logs init smoke demo
 
 # docker compose --profile setup run --rm ollama-pull
 modelos:
@@ -42,3 +42,10 @@ init:
 # Stub. La verificación del Manual sección 4.13.7 llega en el issue 15.
 smoke:
 	@echo "smoke: stub. La verificacion del Manual seccion 4.13.7 llega en el issue 15."
+
+# docker compose -f docker-compose.yml --profile e2 run --rm mpdc
+# E1 → E2 → E3 con FECHA_CORTE: scoring, Postgres, evento en Redis y K-01. Requiere `make up`,
+# el Parquet del corte (python -m basecards.ingesta) y el champion (python -m basecards.modelo.entrenar).
+# Sin Docker: python -m basecards.modelo.demo --corte 202609 (solo Parquet y JSON).
+demo:
+	$(COMPOSE) --profile e2 run --rm mpdc

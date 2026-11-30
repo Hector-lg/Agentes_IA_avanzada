@@ -1,4 +1,4 @@
-"""Loader interchangeable mock | parquet (postgres = Día 6)."""
+"""Loader intercambiable mock | parquet | postgres (tabla `predicciones_cohorte` de E2)."""
 
 from __future__ import annotations
 
@@ -33,9 +33,11 @@ def cargar_predicciones(
             )
         df = pd.read_parquet(ruta)
     elif origen == "postgres":
-        raise NotImplementedError(
-            "fuente=postgres se habilita en el Día 6 (adapter predicciones reales)."
-        )
+        # Tabla que escribe el scoring de E2 (basecards.modelo.persistencia, issue #12)
+        from basecards.modelo.persistencia import leer_predicciones
+        from basecards.plataforma.config import obtener_settings
+
+        df = leer_predicciones(obtener_settings().app_db_url, corte_id)
     else:
         raise ValueError(f"fuente de predicciones desconocida: {origen!r}")
 

@@ -222,9 +222,11 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Datos locales de entrada (solo se versiona el contrato)
+# Datos locales de entrada (solo se versiona el contrato y seeds de soporte)
 data/*
 !data/README.md
+!data/incidentes/
+!data/incidentes/seed.json
 
 # Notas y briefs locales de aprendizaje
 explicaciones/

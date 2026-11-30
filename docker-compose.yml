@@ -1,5 +1,5 @@
 # Infraestructura de desarrollo (issues 05, 06 y 08).
-# Postgres, Redis, Ollama, Keycloak y la API. Workers y Streamlit llegan después.
+# Postgres, Redis, Ollama, Keycloak, la API y el portal (dashboard). Los workers llegan después.
 # Perfil e2: el job de scoring del MPDC (servicio mpdc).
 # Ollama no tiene autenticación: el servicio no publica puertos; solo la red backend.
 # Keycloak sí publica 8080: el login del navegador redirige a ese puerto.
@@ -170,3 +170,43 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+
+  # Portal (Integrante 1, issue #68): Streamlit en :8501 con login de Keycloak (st.login).
+  # basecards.portal arma el [auth] de Streamlit con OIDC_* y STREAMLIT_COOKIE_SECRET del .env.
+  # El navegador va a Keycloak por localhost:8080; el portal, por la red backend (OIDC_METADATA_URL).
+  # docker compose up -d dashboard   →   http://localhost:8501
+  dashboard:
+    build: .
+    image: bc/dashboard:0.1.0
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORTAL_API_URL: http://api:8000
+      OIDC_METADATA_URL: http://keycloak:8080/realms/basecards/.well-known/openid-configuration
+    command:
+      - python
+      - -m
+      - basecards.portal
+      - --server.port=8501
+      - --server.address=0.0.0.0
+      - --server.headless=true
+      - --browser.gatherUsageStats=false
+      - --client.toolbarMode=viewer
+    ports: ["${BIND_ADDR:-127.0.0.1}:8501:8501"]
+    networks: [frontend, backend]
+    volumes:
+      - ./dashboard:/app/dashboard:ro
+      - ./config:/app/config:ro
+      - ./data:/app/data:ro
+      - ./artefactos:/app/artefactos:ro
+    depends_on:
+      api:
+        condition: service_started
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8501/_stcore/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s

@@ -49,7 +49,7 @@ def validar_corte_e1_e3(
     *,
     fecha_corte: int = 202609,
     predicciones: pd.DataFrame | None = None,
-    fuente_predicciones: str = "mock",
+    fuente_predicciones: str | None = None,
     derivar_corte_anterior: bool = False,
     enriquecer: bool = True,
 ) -> ResultadoE3:

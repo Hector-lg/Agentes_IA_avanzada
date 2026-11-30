@@ -9,43 +9,48 @@ import pandas as pd
 from basecards.soporte.config import ROOT, cargar_predicciones_cfg
 from basecards.soporte.predicciones.esquema import validar_esquema_predicciones
 from basecards.soporte.predicciones.mock import leer_predicciones_mock
+from basecards.soporte.predicciones.real import (
+    leer_predicciones_parquet,
+    leer_predicciones_postgres,
+    ruta_parquet,
+)
 
 
 def cargar_predicciones(
     corte: int | None = None,
     *,
     fuente: str | None = None,
+    ruta: str | Path | None = None,
 ) -> pd.DataFrame:
-    """Carga predicciones_cohorte según config o override explícito."""
+    """Carga predicciones_cohorte según config o override explícito.
+
+    Misma interfaz para mock / parquet / postgres. ``ruta`` solo aplica a parquet
+    (tests con fixture o artefacto fuera de la ruta contractual).
+    """
     cfg = cargar_predicciones_cfg()
     corte_id = int(corte or cfg.get("corte_default", 202609))
     origen = (fuente or cfg.get("fuente", "mock")).lower()
 
     if origen == "mock":
         df = leer_predicciones_mock(corte_id)
-    elif origen == "parquet":
-        plantilla = str(cfg.get("ruta_parquet", "data/predicciones/{corte}/predicciones.parquet"))
-        ruta = ROOT / plantilla.format(corte=corte_id)
-        if not ruta.exists():
-            raise FileNotFoundError(
-                f"No hay predicciones parquet en {ruta}. "
-                "Usa fuente='mock' o genera el artefacto del Integrante 1."
-            )
-        df = pd.read_parquet(ruta)
-    elif origen == "postgres":
-        # Tabla que escribe el scoring de E2 (basecards.modelo.persistencia, issue #12)
-        from basecards.modelo.persistencia import leer_predicciones
-        from basecards.plataforma.config import obtener_settings
+        validar_esquema_predicciones(df)
+        return df
+    if origen == "parquet":
+        return leer_predicciones_parquet(corte_id, ruta=ruta, validar=True)
+    if origen == "postgres":
+        return leer_predicciones_postgres(corte_id, validar=True)
 
-        df = leer_predicciones(obtener_settings().app_db_url, corte_id)
-    else:
-        raise ValueError(f"fuente de predicciones desconocida: {origen!r}")
-
-    validar_esquema_predicciones(df)
-    return df
+    raise ValueError(f"fuente de predicciones desconocida: {origen!r}")
 
 
 def ruta_mock(corte: int | None = None) -> Path:
     cfg = cargar_predicciones_cfg()
     corte_id = int(corte or cfg.get("corte_default", 202609))
     return ROOT / str(cfg.get("ruta_mock", "data/predicciones/mock")) / f"{corte_id}.parquet"
+
+
+__all__ = [
+    "cargar_predicciones",
+    "ruta_mock",
+    "ruta_parquet",
+]

@@ -56,7 +56,7 @@ def _nodo_k01(estado: EstadoSoporte) -> dict[str, Any]:
     corte = int(estado.get("fecha_corte") or 202609)
     pred = estado.get("predicciones")
     if pred is None:
-        pred = cargar_predicciones(corte, fuente=estado.get("fuente_predicciones") or "mock")
+        pred = cargar_predicciones(corte, fuente=estado.get("fuente_predicciones"))
     k01 = evaluar_k01(pred)
     e1 = [_hallazgo_from_dict(h) for h in (estado.get("hallazgos") or [])]
     consolidados = consolidar_hallazgos([*e1, *k01], corte=corte)
@@ -206,7 +206,7 @@ def correr_soporte(
     *,
     fecha_corte: int = 202609,
     predicciones: pd.DataFrame | None = None,
-    fuente_predicciones: str = "mock",
+    fuente_predicciones: str | None = None,
     llm: Any | None = None,
     usar_llm: bool = False,
     bandeja: BandejaTickets | None = None,

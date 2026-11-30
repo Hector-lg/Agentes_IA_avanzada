@@ -1,7 +1,8 @@
 # Contrato de predicciones_cohorte (E2 → E3). Integrante 2 lee esto en K-01.
 # fuente: mock | parquet | postgres (tabla predicciones_cohorte en APP_DB_URL, issue #12)
+# Día 6 (#23): default = parquet del scoring MPDC; mock solo para pruebas sin artefacto.
 
-fuente: mock
+fuente: parquet
 corte_default: 202609
 ruta_mock: data/predicciones/mock
 ruta_parquet: data/predicciones/{corte}/predicciones.parquet

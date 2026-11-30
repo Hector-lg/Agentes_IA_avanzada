@@ -5,7 +5,7 @@ Pipeline E1 → E3 → E4 sobre el cubo COHORT_MOB_MATRIX.
 ## Flujo
 
 1. **E1** — reglas R/P/N/C (esquema, poblamiento, negocio, cobertura).
-2. **K-01** — comparación vs `predicciones_cohorte` (mock hoy; MPDC en #23).
+2. **K-01** — comparación vs `predicciones_cohorte` (`fuente: parquet` del MPDC; mock opcional).
 3. **E3** — consolidación, prioridad, confianza, diagnóstico (determinista o ReAct).
 4. **E4** — tickets SQLite + precarga de contexto.
 
@@ -27,6 +27,8 @@ Entrada del grafo LangGraph: `correr_soporte(cubo, ...)`.
 
 Sin hallazgos K-01/R: sigue a tickets con hallazgos de esquema si aplica.
 
-## Pendiente
+## Predicciones (#23)
 
-- **#23** — reemplazar mock de predicciones por salida real del MPDC (Integrante 1).
+Default en `config/predicciones.yaml`: `fuente: parquet` →
+`data/predicciones/{corte}/predicciones.parquet`. Override: `fuente="mock"` o
+`fuente="postgres"`. Adapter: `soporte.predicciones.real`.

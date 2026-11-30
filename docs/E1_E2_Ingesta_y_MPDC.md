@@ -441,9 +441,9 @@ misma banda, desviación y drivers que `predicciones.parquet`, y mismo ranking q
 ## 8. E2 — Tableros del MPDC (`dashboard/paginas/`, issue #11)
 
 Dos páginas de Streamlit que leen las salidas de E2 con DuckDB, en solo lectura. Las cifras se
-calculan en `src/basecards/modelo/consultas.py`; las páginas solo filtran y dibujan. Hasta que
-exista el portal de la plataforma (E0), cada página corre sola con `streamlit run`. Para el portal,
-cada archivo se puede montar con `st.Page`.
+calculan en `src/basecards/modelo/consultas.py`; las páginas solo filtran y dibujan. Las dos
+están en el portal de la plataforma (`streamlit run dashboard/app.py`, ver `docs/Portal.md`), y
+cada una sigue corriendo sola con `streamlit run`.
 
 Usan las mismas variables que la API (`FECHA_CORTE`, `DIR_PREDICCIONES`, `DIR_CORTES` y
 `MPDC_DIR_MODELOS`) y el bundle que puntuó el corte, es decir, la versión del evento

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from pptx import Presentation
 
-from basecards.herramientas.verificacion import documento_verificar_cifras
+from basecards.herramientas.verificacion import _sin_etiquetas, documento_verificar_cifras
 from tests.integracion.flujo import CASOS, RAIZ_REPO, generar_deck
 
 SEGMENTOS = (("DARIA 2.0", "Base", 9000), ("r.Reca champ", "Base", 6000))
@@ -51,3 +51,7 @@ def test_una_cifra_alterada_se_detecta(cubo: Path, tmp_path: Path) -> None:
     generar_deck("rentabilidad", cubo, salida)
     resultado = documento_verificar_cifras(salida, {"otra": 123456.0})
     assert not resultado.ok
+
+
+def test_mob_en_el_texto_no_cuenta_como_cifra_con_columna_mob() -> None:
+    assert _sin_etiquetas("Sube en MOB 12.", ("MOB",)).strip() == "Sube en  ."

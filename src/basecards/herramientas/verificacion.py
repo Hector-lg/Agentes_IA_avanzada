@@ -299,11 +299,12 @@ def _extraer_cifras_texto_plano(
 
 def _sin_etiquetas(texto: str, etiquetas: tuple[str, ...]) -> str:
     """Quita nombres fijos y rótulos estructurales antes de extraer cifras."""
+    # Primero los rótulos: una columna "MOB" no debe dejar suelto el 12 de "MOB 12".
+    for patron in _PATRONES_ESTRUCTURALES:
+        texto = patron.sub(" ", texto)
     for etiqueta in sorted(etiquetas, key=len, reverse=True):
         if any(caracter.isalpha() for caracter in etiqueta):
             texto = texto.replace(etiqueta, " ")
-    for patron in _PATRONES_ESTRUCTURALES:
-        texto = patron.sub(" ", texto)
     return texto
 
 

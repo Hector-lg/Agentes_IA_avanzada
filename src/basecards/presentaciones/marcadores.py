@@ -29,10 +29,12 @@ PATRONES_PERMITIDOS = (
     re.compile(
         r"\b(?:ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic|enero|febrero|"
         r"marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)"
-        r"-\d{4}\b",
+        r"(?:-|\s+(?:de\s+)?)20\d{2}\b",
         re.IGNORECASE,
     ),
     re.compile(r"\b(?:30|60|90)\+(?!\d)"),
+    re.compile(r"\bOver\s?(?:30|60|90)\b", re.IGNORECASE),
+    re.compile(r"\b20\d{2}-?(?:0[1-9]|1[0-2])\b"),
     re.compile(r"\b(?:diapositiva|slide|secci[oó]n|figura|tabla)\s+\d+\b", re.IGNORECASE),
 )
 PATRON_LISTA = re.compile(r"(?m)^\s*(?:\d+[.)]|[-*•])\s*")

@@ -227,3 +227,33 @@ def test_estado_no_contiene_identidad(tmp_path: Path) -> None:
     assert "user_id" not in estado
     assert "roles" not in estado
     assert estado["tipo"] == "aprobacion_publicacion"
+
+
+def test_si_falla_una_seccion_no_se_ensambla_ni_se_pide_aprobacion(tmp_path: Path) -> None:
+    class LLMConCifras:
+        def invoke(self, messages, **kwargs):
+            return SimpleNamespace(content="La mora fue de 25%.")
+
+    deps = _dependencias(tmp_path)
+    deps = PresentacionesDependencies(**{**deps.__dict__, "llm": LLMConCifras()})
+    graph = construir_grafo(deps, checkpointer=InMemorySaver())
+
+    resultado = graph.invoke(_entrada(tmp_path), config=_config("analista", thread_id="h-red"))
+
+    assert resultado["error"]["codigo"] == "E-RED-002"
+    assert "__interrupt__" not in resultado
+    assert not (tmp_path / "borrador.pptx").exists()
+
+
+def test_si_falla_el_ensamblado_no_se_pide_aprobacion(tmp_path: Path) -> None:
+    def romper(*args, **kwargs):
+        raise RuntimeError("plantilla dañada")
+
+    deps = _dependencias(tmp_path)
+    deps = PresentacionesDependencies(**{**deps.__dict__, "pptx_ensamblar": romper})
+    graph = construir_grafo(deps, checkpointer=InMemorySaver())
+
+    resultado = graph.invoke(_entrada(tmp_path), config=_config("analista", thread_id="h-ens"))
+
+    assert resultado["error"]["origen"] == "ensamblar_pptx"
+    assert "__interrupt__" not in resultado

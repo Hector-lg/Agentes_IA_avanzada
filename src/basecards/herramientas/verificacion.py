@@ -97,7 +97,12 @@ class ResultadoVerificacion:
 # Rótulos con dígitos que describen estructura, no cifras calculadas.
 _PATRONES_ESTRUCTURALES = (
     re.compile(r"\bMOB\s*\d+\b", re.IGNORECASE),
-    re.compile(r"\b20\d{2}(?:0[1-9]|1[0-2])\b"),
+    re.compile(r"\b20\d{2}-?(?:0[1-9]|1[0-2])\b"),
+    re.compile(
+        r"\b(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|"
+        r"noviembre|diciembre)(?:-|\s+(?:de\s+)?)20\d{2}\b",
+        re.IGNORECASE,
+    ),
     re.compile(r"\bOver\s?(?:30|60|90)\b", re.IGNORECASE),
     re.compile(r"\b(?:30|60|90)\+(?!\d)"),
     re.compile(r"\bq(?:05|50|95)\b"),

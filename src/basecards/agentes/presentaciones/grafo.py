@@ -15,12 +15,20 @@ from dataclasses import asdict, dataclass, is_dataclass
 from pathlib import Path
 from typing import Annotated, Any, TypedDict
 
+import yaml
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send, interrupt
 
 from basecards.herramientas.cifras import cifras_esperadas
+from basecards.herramientas.graficas import predicciones_son_de_prueba
 from basecards.herramientas.pptx_ensamblar import leer_secciones_skill
+from basecards.presentaciones.contexto_seccion import (
+    etiquetas_skill,
+    hechos_seccion,
+    marcadores_seccion,
+    titulos_graficas,
+)
 from basecards.presentaciones.nodos.redactar import RedaccionError, redactar_seccion
 
 
@@ -256,18 +264,39 @@ def _route_graficas(state: GraphState) -> list[Send]:
 
 
 def _route_redaccion(state: GraphState) -> list[Send]:
-    metricas = _metricas_resumen(state.get("metricas", {}))
-    return [
-        Send(
-            "redactar_seccion",
-            {
-                "seccion_actual": seccion,
-                "metricas": metricas,
-                "feedback_redaccion": state.get("feedback_redaccion"),
-            },
+    ruta = _skill_path(state["skill"])
+    sends = []
+    for seccion in _secciones_para_redactar(state):
+        if seccion.get("tipo") == "portada":
+            continue  # título y fecha los pone el código, sin LLM
+        recurso = seccion.get("recurso") if seccion.get("tipo") == "recurso" else None
+        marcadores = marcadores_seccion(ruta, recurso, state.get("metricas", {}))
+        permite = seccion.get("id") != "siguientes_pasos" and bool(marcadores or not recurso)
+        objetivo = seccion.get("objetivo", "")
+        if seccion.get("tipo") == "cierre":
+            objetivo += " Cada viñeta es una acción concreta y empieza con un verbo."
+        sends.append(
+            Send(
+                "redactar_seccion",
+                {
+                    "seccion_actual": {
+                        **seccion,
+                        "objetivo": objetivo,
+                        "forma": "titulo" if recurso else "vinetas",
+                        "hechos": []
+                        if seccion.get("id") == "siguientes_pasos"
+                        else hechos_seccion(
+                            recurso, state.get("graficas", []), titulos_graficas(ruta)
+                        ),
+                        "etiquetas": etiquetas_skill(ruta),
+                        "permite_marcadores": permite,
+                    },
+                    "metricas": marcadores,
+                    "feedback_redaccion": state.get("feedback_redaccion"),
+                },
+            )
         )
-        for seccion in _secciones_para_redactar(state)
-    ]
+    return sends
 
 
 def _section_id_from_location(ubicacion: str, secciones: list[dict[str, Any]]) -> str | None:
@@ -285,26 +314,50 @@ def _corte(state: GraphState) -> str | None:
     return state.get("corte") or (None if cohorte == "todas" else cohorte)
 
 
+def _titulo_skill(ruta: Path) -> str:
+    for linea in (ruta / "SKILL.md").read_text(encoding="utf-8").splitlines():
+        if linea.startswith("# "):
+            return linea[2:].strip()
+    return ruta.name
+
+
+def _nota_de_prueba(ruta: Path, recurso: str) -> str | None:
+    """Avisa en la diapositiva cuando la banda esperada viene del mock."""
+    definicion = (yaml.safe_load((ruta / "charts.yaml").read_text(encoding="utf-8")) or {}).get(
+        "graficas", {}
+    )
+    grafica = definicion.get(recurso, {})
+    usa_modelo = grafica.get("origen") == "modelo_curva_esperada" or any(
+        serie.get("banda") for serie in grafica.get("series", [])
+    )
+    if usa_modelo and predicciones_son_de_prueba():
+        return "Banda esperada de prueba (mock): no proviene del modelo."
+    return None
+
+
 def _contenido_desde_redaccion(state: GraphState) -> dict[str, dict[str, Any]]:
     ultimas: dict[str, str] = {}
     for item in state.get("secciones_redactadas", []):
         if item.get("id"):
             ultimas[str(item["id"])] = str(item.get("texto", "")).strip()
 
+    ruta = _skill_path(state["skill"])
     contenido: dict[str, dict[str, Any]] = {}
     for seccion in state.get("secciones", []):
         identificador = str(seccion["id"])
-        if identificador not in ultimas:
-            continue
-        texto = ultimas[identificador]
         if seccion["tipo"] == "portada":
-            valor = {"titulo": texto}
+            valor: dict[str, Any] = {"titulo": _titulo_skill(ruta)}
             if _corte(state):
                 valor["subtitulo"] = f"Corte {_corte(state)}"
+        elif identificador not in ultimas:
+            continue
         elif seccion["tipo"] in {"resumen", "cierre"}:
-            valor = {"titulo": seccion["titulo"], "vinetas": [texto]}
+            valor = {"titulo": seccion["titulo"], "vinetas": ultimas[identificador].splitlines()}
         else:
-            valor = {"titulo": texto}
+            valor = {"titulo": ultimas[identificador]}
+            nota = _nota_de_prueba(ruta, identificador)
+            if nota:
+                valor["nota"] = nota
         contenido[identificador] = valor
     return contenido
 
@@ -334,7 +387,18 @@ def _default_publicar(origen: str, destino: str) -> str:
     return str(salida)
 
 
+def _seguir_si_no_hay_error(siguiente: str) -> Callable[[GraphState], str]:
+    """Ningún paso fallido puede llegar a la revisión del analista."""
+
+    def ruta(state: GraphState) -> str:
+        return "error" if state.get("error") else siguiente
+
+    return ruta
+
+
 def _route_after_verificacion(state: GraphState) -> str:
+    if state.get("error"):
+        return "error"
     verificacion = state.get("verificacion") or {}
     discrepancias = int(verificacion.get("discrepancias", 0) or 0)
     if discrepancias == 0:
@@ -512,6 +576,10 @@ def construir_grafo(
                 state.get("metricas", {}),
                 llm=llm,
                 num_ctx=state.get("llm_num_ctx", llm_num_ctx),
+                forma=str(seccion.get("forma", "libre")),
+                hechos=seccion.get("hechos", ()),
+                etiquetas=seccion.get("etiquetas", ()),
+                permite_marcadores=bool(seccion.get("permite_marcadores", True)),
             )
             return {
                 "secciones_redactadas": [{"id": seccion.get("id"), "texto": texto}],
@@ -730,13 +798,24 @@ def construir_grafo(
         ruta_despues_skill,
         {"calcular_metricas": "calcular_metricas", "error": "error", "fin": END},
     )
-    builder.add_edge("calcular_metricas", "planificar_graficas")
+    def compuerta(origen: str, destino: str) -> None:
+        builder.add_conditional_edges(
+            origen,
+            _seguir_si_no_hay_error(destino),
+            {destino: destino, "error": "error"},
+        )
+
+    compuerta("calcular_metricas", "planificar_graficas")
     builder.add_conditional_edges("planificar_graficas", _route_graficas)
-    builder.add_edge("generar_grafica", "preparar_secciones")
-    builder.add_edge("preparar_secciones", "planificar_redaccion")
+    builder.add_node("revisar_graficas", lambda state: {})
+    builder.add_node("revisar_redaccion", lambda state: {})
+    builder.add_edge("generar_grafica", "revisar_graficas")
+    compuerta("revisar_graficas", "preparar_secciones")
+    compuerta("preparar_secciones", "planificar_redaccion")
     builder.add_conditional_edges("planificar_redaccion", _route_redaccion)
-    builder.add_edge("redactar_seccion", "ensamblar_pptx")
-    builder.add_edge("ensamblar_pptx", "verificar_cifras")
+    builder.add_edge("redactar_seccion", "revisar_redaccion")
+    compuerta("revisar_redaccion", "ensamblar_pptx")
+    compuerta("ensamblar_pptx", "verificar_cifras")
     builder.add_conditional_edges(
         "verificar_cifras",
         _route_after_verificacion,
@@ -747,13 +826,13 @@ def construir_grafo(
         },
     )
     builder.add_edge("preparar_reintento", "planificar_redaccion")
-    builder.add_edge("preparar_revision", "interrupt_publicacion")
+    compuerta("preparar_revision", "interrupt_publicacion")
     builder.add_conditional_edges(
         "interrupt_publicacion",
         ruta_publicacion,
         {"publicar": "publicar", "error": "error", "fin": END},
     )
-    builder.add_edge("publicar", "convertir_pdf")
+    compuerta("publicar", "convertir_pdf")
     builder.add_edge("convertir_pdf", END)
     builder.add_edge("error", END)
     return builder.compile(checkpointer=checkpointer)

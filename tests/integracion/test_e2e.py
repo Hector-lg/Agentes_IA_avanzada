@@ -55,3 +55,15 @@ def test_una_cifra_alterada_se_detecta(cubo: Path, tmp_path: Path) -> None:
 
 def test_mob_en_el_texto_no_cuenta_como_cifra_con_columna_mob() -> None:
     assert _sin_etiquetas("Sube en MOB 12.", ("MOB",)).strip() == "Sube en  ."
+
+
+def test_columnas_negativas_salen_rellenas_y_desde_cero(cubo: Path, tmp_path: Path) -> None:
+    salida = tmp_path / "deck.pptx"
+    generar_deck("rentabilidad", cubo, salida)
+    grafica = next(f.chart for s in Presentation(str(salida)).slides for f in s.shapes if f.has_chart)
+    valores = list(grafica.plots[0].series[0].values)
+    assert grafica.plots[0].series[0].invert_if_negative is False
+    if max(valores) <= 0:
+        assert grafica.value_axis.maximum_scale == 0
+    else:
+        assert grafica.value_axis.minimum_scale in (0, None)

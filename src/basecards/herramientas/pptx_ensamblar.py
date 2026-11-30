@@ -22,7 +22,7 @@ import yaml
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
-from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
+from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_TICK_LABEL_POSITION
 from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
@@ -638,6 +638,7 @@ def _insertar_grafica_nativa(
     for indice, serie in enumerate(plot.series):
         color = _color(branding, str(paleta[indice % len(paleta)]))
         if tipo in {"columnas", "barras"}:
+            serie.invert_if_negative = False  # si no, las barras negativas salen sin relleno
             serie.format.fill.solid()
             serie.format.fill.fore_color.rgb = color
         else:
@@ -645,6 +646,14 @@ def _insertar_grafica_nativa(
             serie.format.line.width = Pt(1.75)
 
     chart.category_axis.has_major_gridlines = False
+    # Las barras parten de cero: un eje recortado exagera diferencias mínimas.
+    todos = [valor for valores in series.values() for valor in valores]
+    if tipo in {"columnas", "barras"} and todos:
+        if max(todos) <= 0:
+            chart.value_axis.maximum_scale = 0
+            chart.category_axis.tick_label_position = XL_TICK_LABEL_POSITION.LOW
+        elif min(todos) >= 0:
+            chart.value_axis.minimum_scale = 0
     chart.category_axis.tick_labels.font.size = Pt(9)
     chart.value_axis.has_major_gridlines = True
     chart.value_axis.tick_labels.font.size = Pt(9)

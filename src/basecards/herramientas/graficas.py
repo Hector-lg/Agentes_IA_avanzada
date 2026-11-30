@@ -157,6 +157,14 @@ def _ruta_predicciones() -> Path:
     return ruta
 
 
+def predicciones_son_de_prueba() -> bool:
+    """True si las bandas salen del mock y no del modelo."""
+    try:
+        return "mock" in _ruta_predicciones().parts
+    except GraficaError:
+        return False
+
+
 def _indicador_de(metrica: str, documento: MetricasDoc) -> str:
     """Traduce ``q05_over30`` a la métrica del indicador ``tasa_over30``."""
     if documento.esperadas is None:

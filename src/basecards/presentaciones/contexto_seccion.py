@@ -70,7 +70,8 @@ def hechos_comparacion(
         if not comunes:
             continue
         posiciones: dict[str, list[int]] = {}
-        for mob in {comunes[0], comunes[-1], *MOBS_CLAVE} & set(comunes):
+        # En MOB 0 lo observado es cero por construcción: no dice nada del riesgo.
+        for mob in ({comunes[-1], *MOBS_CLAVE} & set(comunes)) - {0}:
             observado = valores[observada, mob]
             if observado > valores[bandas["superior"], mob]:
                 posicion = "por encima del intervalo esperado"

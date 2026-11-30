@@ -156,9 +156,13 @@ Las fórmulas y los pesos están en `config/modelo.yaml` (`modelo.objetivos`).
 | ACCOUNTS dentro de una cohorte | constante en todos los MOB, así que funciona como atributo de originación |
 | `tasa_ncl` (mediana / p99) | 0.048 / 0.413 (puede pasar de 1 porque la NCL es acumulada y ENRAMTS es del mes) |
 | `tasa_over30` (mediana / p99) | 0.125 / 0.500 |
-| `margen_por_cuenta` | negativo en todas las filas: a MOB 24 la NCL acumulada por cuenta (~1,135) supera al REVENUE acumulado (~452) |
+| `margen_por_cuenta` | negativo en todas las filas: a MOB 24 la NCL acumulada por cuenta (mediana ~1,135) supera al REVENUE acumulado (mediana ~452) |
 
-## 4. E2 — Entrenamiento y backtest (`entrenar.py`, `backtest.py`, issue #7)
+Las cifras de MOB 24 son **medianas entre cohortes** (llave de siete columnas). Como razón de sumas,
+que es como agregan las skills, quedan en NCL ~1,664 y REVENUE ~612 por cuenta. Se asume que la
+falta de rentabilidad se debe a que el cubo es sintético (S-08 del PRD).
+
+## 4. E2 — Entrenamiento
 
 ### 4.1 Datos de entrenamiento
 

@@ -24,9 +24,11 @@ paleta:
 
 tipografia:
   familia: "Liberation Sans"
-  tamano_titulo: 24
-  tamano_cuerpo: 14
-  tamano_pie: 9
+  tamano_titulo: 28
+  tamano_cuerpo: 20
+  tamano_analisis: 16
+  tamano_tabla: 12
+  tamano_pie: 11
 
 margenes_pulgadas:
   izquierda: 0.6

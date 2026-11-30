@@ -25,6 +25,7 @@ from basecards.herramientas.graficas import predicciones_son_de_prueba
 from basecards.herramientas.pptx_ensamblar import leer_secciones_skill
 from basecards.presentaciones.contexto_seccion import (
     etiquetas_skill,
+    hechos_comparacion,
     hechos_seccion,
     marcadores_seccion,
     titulos_graficas,
@@ -104,6 +105,7 @@ class PresentacionesDependencies:
     documento_convertir: Tool
     documento_miniaturas: Tool | None = None
     publicar: Tool | None = None
+    metricas_esperadas: Tool | None = None
     llm: Any | None = None
     llm_factory: Callable[[int], Any] | None = None
     sandbox_runner: Any | None = None
@@ -282,12 +284,13 @@ def _route_redaccion(state: GraphState) -> list[Send]:
                     "seccion_actual": {
                         **seccion,
                         "objetivo": objetivo,
-                        "forma": "titulo" if recurso else "vinetas",
+                        "forma": "analisis" if recurso else "vinetas",
                         "hechos": []
                         if seccion.get("id") == "siguientes_pasos"
                         else hechos_seccion(
                             recurso, state.get("graficas", []), titulos_graficas(ruta)
-                        ),
+                        )
+                        + hechos_comparacion(ruta, recurso, state.get("metricas", {})),
                         "etiquetas": etiquetas_skill(ruta),
                         "permite_marcadores": permite,
                     },
@@ -321,8 +324,8 @@ def _titulo_skill(ruta: Path) -> str:
     return ruta.name
 
 
-def _nota_de_prueba(ruta: Path, recurso: str) -> str | None:
-    """Avisa en la diapositiva cuando la banda esperada viene del mock."""
+def _nota_de_banda(ruta: Path, recurso: str) -> str | None:
+    """Explica de dónde sale la banda esperada que se muestra."""
     definicion = (yaml.safe_load((ruta / "charts.yaml").read_text(encoding="utf-8")) or {}).get(
         "graficas", {}
     )
@@ -330,9 +333,13 @@ def _nota_de_prueba(ruta: Path, recurso: str) -> str | None:
     usa_modelo = grafica.get("origen") == "modelo_curva_esperada" or any(
         serie.get("banda") for serie in grafica.get("series", [])
     )
-    if usa_modelo and predicciones_son_de_prueba():
+    if not usa_modelo:
+        return None
+    if predicciones_son_de_prueba():
         return "Banda esperada de prueba (mock): no proviene del modelo."
-    return None
+    if grafica.get("tipo") == "tabla":
+        return "Solo segmentos con exposición suficiente; las mayores desviaciones primero."
+    return "Banda esperada del modelo, promediada por exposición entre segmentos (aproximada)."
 
 
 def _contenido_desde_redaccion(state: GraphState) -> dict[str, dict[str, Any]]:
@@ -354,8 +361,11 @@ def _contenido_desde_redaccion(state: GraphState) -> dict[str, dict[str, Any]]:
         elif seccion["tipo"] in {"resumen", "cierre"}:
             valor = {"titulo": seccion["titulo"], "vinetas": ultimas[identificador].splitlines()}
         else:
-            valor = {"titulo": ultimas[identificador]}
-            nota = _nota_de_prueba(ruta, identificador)
+            titulo, *vinetas = ultimas[identificador].splitlines() or [""]
+            valor = {"titulo": titulo}
+            if vinetas:
+                valor["vinetas"] = vinetas
+            nota = _nota_de_banda(ruta, identificador)
             if nota:
                 valor["nota"] = nota
         contenido[identificador] = valor
@@ -521,7 +531,10 @@ def construir_grafo(
                 datos=state.get("datos"),
                 tabla=state.get("tabla"),
             )
-            return {"metricas": dict(metricas), "error": None}
+            metricas = dict(metricas)
+            if dependencias.metricas_esperadas is not None:
+                metricas.update(dependencias.metricas_esperadas(ruta, state["cohorte"]))
+            return {"metricas": metricas, "error": None}
         except Exception as exc:  # noqa: BLE001
             return {"error": _capturar_error(exc, "calcular_metricas")}
 

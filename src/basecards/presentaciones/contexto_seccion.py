@@ -16,6 +16,7 @@ import yaml
 from basecards.herramientas.marcadores import PATRON_MARCADOR, formatear_valor
 
 MOBS_CLAVE = (6, 12, 24)
+CUANTILES = {"q05": "límite inferior", "q50": "valor central", "q95": "límite superior"}
 
 
 def _yaml(ruta: Path) -> dict[str, Any]:
@@ -30,15 +31,58 @@ def etiquetas_skill(skill_ruta: Path) -> list[str]:
 
 def _metricas_de(definicion: Mapping[str, Any], todas: set[str]) -> set[str]:
     nombres = {serie["metrica"] for serie in definicion.get("series", [])}
+    bandas = {n for n in nombres if n.startswith(("q05_", "q50_", "q95_"))}
     nombres |= set(definicion.get("columnas", []))
     if definicion.get("indicador"):
         nombres.add(definicion["indicador"])
-    return nombres & todas
+    return (nombres & todas) | bandas
 
 
 def titulos_graficas(skill_ruta: Path) -> dict[str, str]:
     graficas = _yaml(skill_ruta / "charts.yaml").get("graficas", {})
     return {nombre: grafica.get("titulo", nombre) for nombre, grafica in graficas.items()}
+
+
+def hechos_comparacion(
+    skill_ruta: Path, recurso: str | None, metricas: Mapping[str, float | int]
+) -> list[str]:
+    """Dice si lo observado cae dentro, arriba o abajo de la banda en los MOB clave."""
+    graficas = _yaml(skill_ruta / "charts.yaml").get("graficas", {})
+    valores: dict[tuple[str, int], float] = {}
+    for clave, valor in metricas.items():
+        if match := PATRON_MARCADOR.fullmatch(str(clave)):
+            valores[match["metrica"], int(match["mob"])] = float(valor)
+
+    hechos: list[str] = []
+    for nombre, grafica in graficas.items():
+        series = grafica.get("series", [])
+        bandas = {s["banda"]: s["metrica"] for s in series if s.get("banda")}
+        observada = next((s["metrica"] for s in series if not s.get("banda")), None)
+        if recurso not in (None, nombre) or not {"inferior", "superior"} <= set(bandas):
+            continue
+        comunes = sorted(
+            mob
+            for metrica, mob in valores
+            if metrica == observada
+            and (bandas["inferior"], mob) in valores
+            and (bandas["superior"], mob) in valores
+        )
+        if not comunes:
+            continue
+        posiciones: dict[str, list[int]] = {}
+        for mob in {comunes[0], comunes[-1], *MOBS_CLAVE} & set(comunes):
+            observado = valores[observada, mob]
+            if observado > valores[bandas["superior"], mob]:
+                posicion = "por encima del intervalo esperado"
+            elif observado < valores[bandas["inferior"], mob]:
+                posicion = "por debajo del intervalo esperado"
+            else:
+                posicion = "dentro del intervalo esperado"
+            posiciones.setdefault(posicion, []).append(mob)
+        for posicion, mobs in posiciones.items():
+            lista = ", ".join(f"MOB {mob}" for mob in sorted(mobs))
+            hechos.append(f'En "{grafica.get("titulo", nombre)}" lo observado está {posicion} en {lista}.')
+    return hechos
 
 
 def marcadores_seccion(
@@ -55,6 +99,13 @@ def marcadores_seccion(
         if series and all(serie.get("agrupacion") == ["VINTAGE"] for serie in series):
             return {}
         elegidas = _metricas_de(graficas.get(recurso, {}), elegidas) or elegidas
+    else:
+        elegidas |= {
+            match["metrica"]
+            for clave in metricas
+            if (match := PATRON_MARCADOR.fullmatch(str(clave)))
+            and match["metrica"].startswith(("q50_", "q95_"))
+        }
 
     encontrados = [
         (match, clave, valor)
@@ -67,7 +118,12 @@ def marcadores_seccion(
     for match, clave, valor in encontrados:
         if int(match["mob"]) not in clave_mobs:
             continue
-        descripcion = definiciones.get(match["metrica"], {}).get("descripcion", match["metrica"])
+        nombre = match["metrica"]
+        if nombre.startswith(("q05_", "q50_", "q95_")):
+            cuantil, indicador = nombre.split("_", 1)
+            descripcion = f"{CUANTILES[cuantil]} esperado por el modelo para {indicador}"
+        else:
+            descripcion = definiciones.get(nombre, {}).get("descripcion", nombre)
         if match["cohorte"] == "todas":
             descripcion += " de la cartera completa (no de una estrategia ni de un segmento)"
         resultado[clave] = (
@@ -97,8 +153,20 @@ def hechos_seccion(
             columnas = datos["tabla"].get("columnas", [])
             filas = datos["tabla"].get("filas", [])
             textos = [
-                " / ".join(str(v) for v in fila if isinstance(v, str)) for fila in filas[:3]
+                " / ".join(str(v) for v in fila if isinstance(v, str)) for fila in filas
             ]
+            for indice, columna in enumerate(columnas):
+                numeros = [
+                    (fila[indice], texto)
+                    for fila, texto in zip(filas, textos, strict=True)
+                    if isinstance(fila[indice], float)
+                ]
+                if len(numeros) > 1 and columna not in {"observado", "q05", "q50", "q95"}:
+                    hechos.append(
+                        f"En la tabla {rotulo}, columna {columna}: el mayor es {max(numeros)[1]} "
+                        f"y el menor {min(numeros)[1]}."
+                    )
+            textos = textos[:3]
             if textos and all(textos):
                 hechos.append(
                     f"En la tabla {rotulo}, las primeras filas en orden son: {_orden(textos)}."
@@ -119,4 +187,10 @@ def hechos_seccion(
     return hechos
 
 
-__all__ = ["etiquetas_skill", "hechos_seccion", "marcadores_seccion", "titulos_graficas"]
+__all__ = [
+    "etiquetas_skill",
+    "hechos_comparacion",
+    "hechos_seccion",
+    "marcadores_seccion",
+    "titulos_graficas",
+]

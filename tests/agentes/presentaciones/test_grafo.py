@@ -19,7 +19,7 @@ SKILL = RAIZ_REPO / "skills" / "aprobadas" / "seguimiento-cosechas"
 
 class LLMFalso:
     def invoke(self, messages, **kwargs):
-        return SimpleNamespace(content="Hallazgo ejecutivo accionable.")
+        return SimpleNamespace(content="Hallazgo ejecutivo accionable.\nExplica lo que muestra la gráfica.")
 
 
 def _config(*roles: str, thread_id: str = "hilo-1") -> dict:

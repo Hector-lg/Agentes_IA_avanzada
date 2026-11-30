@@ -43,19 +43,26 @@ def _contenido(respuesta: Any) -> str:
 
 
 # Formas de salida por tipo de sección: (máximo de líneas, máximo de palabras por línea).
-LIMITES = {"titulo": (1, 22), "vinetas": (3, 35), "libre": (None, None)}
+LIMITES = {"titulo": (1, 22), "vinetas": (3, 40), "analisis": (4, 35), "libre": (None, None)}
 _FORMAS = {
     "titulo": (
         "Escribe UNA sola oración de máximo 15 palabras que sea el título de la diapositiva "
         "y diga el hallazgo. No expliques nada más."
     ),
     "vinetas": (
-        "Escribe exactamente 3 viñetas, una por línea, de máximo 25 palabras cada una. "
+        "Escribe exactamente 3 viñetas, una por línea, de 20 a 35 palabras cada una. "
+        "Cada viñeta da un hallazgo: qué pasa, contra qué se compara y por qué importa. "
         "Sin encabezados ni introducción."
+    ),
+    "analisis": (
+        "Escribe exactamente 4 líneas. La primera es el título: una oración de máximo "
+        "15 palabras con el hallazgo principal. Las otras 3 explican la gráfica o tabla, "
+        "de 15 a 30 palabras cada una: qué se ve, cómo se compara (contra lo esperado, "
+        "entre momentos o entre grupos) y qué implica. Sin encabezados."
     ),
     "libre": "Escribe un texto breve, accionable y compatible con una diapositiva.",
 }
-MAX_TOKENS = 400
+MAX_TOKENS = 700
 TEMPERATURA = 0.1
 
 
@@ -96,6 +103,8 @@ def _validar(
     lineas = texto.splitlines()
     if max_lineas is not None and len(lineas) > max_lineas:
         return f"hay {len(lineas)} líneas; el máximo es {max_lineas}"
+    if forma == "analisis" and len(lineas) < 2:
+        return "faltan las líneas que explican la gráfica o tabla"
     if max_palabras is not None and any(len(linea.split()) > max_palabras for linea in lineas):
         return f"una línea supera {max_palabras} palabras; acórtala"
     return None
@@ -118,6 +127,8 @@ def _mensajes(
         "Usa solo los datos entregados: no inventes metas, benchmarks, presupuestos, "
         "umbrales ni causas. Si no hay datos para algo que pide el objetivo, omítelo. "
         "No compares una tasa con un importe. Escribe los nombres de estrategias completos. "
+        "Llama a cada indicador por su nombre: la tasa NCL no es un importe de pérdida. "
+        "Si dos valores son casi iguales, dilo en lugar de destacar a uno. "
         "Over30 es la proporción de cuentas con más de 30 días de atraso. "
         "NCL es la pérdida neta por incumplimiento sobre el saldo. MOB son los meses desde "
         "la apertura de la cuenta."

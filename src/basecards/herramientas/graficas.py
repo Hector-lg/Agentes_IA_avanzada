@@ -231,6 +231,28 @@ def _bandas(
     return resultado
 
 
+def metricas_esperadas(skill_ruta: Path | str, cohorte: str) -> dict[str, float]:
+    """Curva esperada de la cohorte como marcadores ``{{m.q50_over30...}}``.
+
+    Es la misma agregación por MOB que dibuja la banda de las gráficas. Sin
+    cohorte concreta o sin ``esperadas`` en ``metrics.yaml`` no devuelve nada.
+    """
+    ruta = Path(skill_ruta).expanduser().resolve()
+    documento = _cargar_metricas(ruta)
+    if documento.esperadas is None or not _COHORTE_RE.fullmatch(cohorte):
+        return {}
+    predicciones = _ruta_predicciones()
+    resultado: dict[str, float] = {}
+    for indicador in documento.esperadas.indicadores:
+        formato = documento.metricas[indicador.metrica].formato
+        nombres = [f"{q}_{indicador.nombre}" for q in documento.esperadas.cuantiles]
+        for fila in _bandas(predicciones, cohorte, indicador.metrica, nombres):
+            for nombre in nombres:
+                clave = "{{m." + f"{nombre}.{cohorte}.MOB{fila['MOB']}|{formato}" + "}}"
+                resultado[clave] = fila[nombre]
+    return resultado
+
+
 # ---------------------------------------------------------------------------
 # Series observadas
 # ---------------------------------------------------------------------------
@@ -444,10 +466,15 @@ def _tabla(grafica: Grafica, cohorte: str) -> dict[str, Any]:
     if grafica.indicador is not None:
         filtros.append('"indicador" = ?')
         parametros.append(grafica.indicador)
+    # Igual que K-01: solo filas con exposición suficiente, las más desviadas primero.
+    minimo = _config_predicciones().get("enraccts_min")
+    if grafica.filtro and isinstance(minimo, (int, float)):
+        filtros.append(f'"enraccts" >= {float(minimo)!r}')
+    orden = f'"desviacion" DESC, {grupo}' if "desviacion" in agregados else grupo
     limite = f" LIMIT {int(grafica.max_filas)}" if grafica.max_filas else ""
     sql = (
         f"SELECT {', '.join(seleccion)} FROM read_parquet(?) "
-        f"WHERE {' AND '.join(filtros)} GROUP BY {grupo} ORDER BY {grupo}{limite}"
+        f"WHERE {' AND '.join(filtros)} GROUP BY {grupo} ORDER BY {orden}{limite}"
     )
     conexion = duckdb.connect()
     try:

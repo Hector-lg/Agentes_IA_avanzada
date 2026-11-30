@@ -15,11 +15,15 @@ import numpy as np
 import pandas as pd
 import psycopg
 import pytest
+import yaml
 
 from basecards.modelo import persistencia
-from basecards.modelo.config import LLAVE_FILA
+from basecards.modelo.config import LLAVE_FILA, ROOT
+from basecards.modelo.demo import demo
+from basecards.modelo.demo import main as main_demo
 from basecards.modelo.puntuar import NOMBRE_EVENTO, puntuar
 from basecards.modelo.puntuar import main as main_puntuar
+from basecards.soporte.reglas.k_reglas import evaluar_k01
 
 CORTE_PRUEBA = 190001  # etiqueta que nunca choca con un corte real
 
@@ -125,6 +129,55 @@ def test_cli_publica_el_evento_si_hay_redis(modelo_entrenado, tmp_path, monkeypa
     (evento,) = persistencia.leer_eventos("redis://redis", cliente=falso)
     assert evento["corte_id"] == 202609 and "predicciones.parquet" in evento["archivos"]
     assert main_puntuar([*args, "--sin-transporte"]) == 0 and len(falso.mensajes) == 1
+
+
+def test_demo_e1_e2_e3(modelo_entrenado, tmp_path, monkeypatch):
+    """E2 publica el evento y E3 corre K-01 sobre las predicciones (Parquet: sin Postgres)."""
+    _, dir_modelos, dir_cortes = modelo_entrenado
+    falso = RedisFalso()
+    monkeypatch.setattr(persistencia.redis.Redis, "from_url", lambda *a, **k: falso)
+    monkeypatch.setenv("REDIS_URL", "redis://redis:6379/0")
+    monkeypatch.delenv("APP_DB_URL", raising=False)
+    dirs = {"dir_cortes": dir_cortes, "dir_modelos": dir_modelos, "dir_salida": tmp_path}
+    res = demo(202609, **dirs)
+    assert res["E2"]["redis"]["ok"] and res["E2"]["postgres"] is None
+    assert res["E3"]["evento"] == "redis" and res["E3"]["corte_evento"] == 202609
+    assert res["E3"]["fuente_predicciones"] == "parquet"
+    pred = pd.read_parquet(tmp_path / "202609" / "predicciones.parquet")
+    assert res["E3"]["hallazgos_k01"] == len(evaluar_k01(pred)) > 0
+    assert sum(res["E3"]["por_severidad"].values()) == res["E3"]["hallazgos_k01"]
+    monkeypatch.delenv("REDIS_URL")
+    assert demo(202609, **dirs)["E3"]["evento"] == "json"
+
+
+def test_demo_cli_desde_el_csv(corte_parquet, modelo_entrenado, tmp_path, monkeypatch, capsys):
+    _, d = corte_parquet
+    _, dir_modelos, _ = modelo_entrenado
+    for var in ("APP_DB_URL", "REDIS_URL"):
+        monkeypatch.delenv(var, raising=False)
+    args = ["--corte", "202609", "--csv", str(d / "corte.csv"), "--dir-modelos", str(dir_modelos)]
+    args += ["--dir-cortes", str(tmp_path / "cortes"), "--dir-salida", str(tmp_path / "pred")]
+    assert main_demo(args) == 0
+    res = json.loads(capsys.readouterr().out)
+    assert res["E1"]["dictamen"] == "apto" and res["E3"]["evento"] == "json"
+    assert main_demo([*args[:2], "--dir-cortes", str(tmp_path / "no_existe")]) == 2
+
+
+def test_compose_y_make_demo():
+    """El servicio api monta lo que el MPDC lee y el job mpdc corre la demo en la red interna."""
+    servicios = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    servicios = servicios["services"]
+    montajes = {"./config:/app/config:ro", "./data:/app/data:ro", "./artefactos:/app/artefactos:ro"}
+    assert montajes <= set(servicios["api"]["volumes"])
+    mpdc = servicios["mpdc"]
+    assert mpdc["profiles"] == ["e2"] and mpdc["networks"] == ["backend"]
+    assert mpdc["image"] == servicios["api"]["image"] and mpdc["env_file"] == ".env"
+    assert mpdc["command"] == ["python", "-m", "basecards.modelo.demo"]
+    assert "./data:/app/data" in mpdc["volumes"]  # escribe data/predicciones
+    for servicio in ("postgres", "redis"):
+        assert mpdc["depends_on"][servicio]["condition"] == "service_healthy"
+    make = (ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "\ndemo:" in make and "--profile e2 run --rm mpdc" in make
 
 
 # --------------------------------------------------------------------------------------------

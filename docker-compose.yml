@@ -1,5 +1,6 @@
 # Infraestructura de desarrollo (issues 05, 06 y 08).
 # Postgres, Redis, Ollama, Keycloak y la API. Workers y Streamlit llegan después.
+# Perfil e2: el job de scoring del MPDC (servicio mpdc).
 # Ollama no tiene autenticación: el servicio no publica puertos; solo la red backend.
 # Keycloak sí publica 8080: el login del navegador redirige a ese puerto.
 
@@ -143,4 +144,29 @@ services:
       redis:
         condition: service_healthy
       keycloak:
+        condition: service_healthy
+    # MPDC (Integrante 1): config, corte y bundle de solo lectura para las rutas del modelo
+    volumes:
+      - ./config:/app/config:ro
+      - ./data:/app/data:ro
+      - ./artefactos:/app/artefactos:ro
+
+  # E2 (Integrante 1, issue #12): scoring del corte con transporte a Postgres (predicciones_cohorte
+  # y la vista ranking_estrategias) y el evento predicciones_listas en Redis, y luego K-01 de E3.
+  # docker compose --profile e2 run --rm mpdc   (o `make demo`; corte = FECHA_CORTE)
+  mpdc:
+    build: .
+    image: bc/api:0.1.0
+    profiles: ["e2"]
+    env_file: .env
+    command: ["python", "-m", "basecards.modelo.demo"]
+    volumes:
+      - ./config:/app/config:ro
+      - ./data:/app/data
+      - ./artefactos:/app/artefactos:ro
+    networks: [backend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy

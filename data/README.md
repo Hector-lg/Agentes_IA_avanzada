@@ -60,3 +60,19 @@ Las bandas q05–q95 salen del contrato E2 → E3 (`config/predicciones.yaml`):
 
 Hoy el repositorio solo trae el mock de `202609` (MOB 0–2). Las gráficas funcionan
 con él; las bandas completas requieren el Parquet real.
+
+## Skill `rentabilidad`
+
+Usa las mismas columnas y la misma fuente. Compara estrategias y segmentos en
+MOB 12 (`mob` en `charts.yaml`). Con `cohorte="todas"` solo entran las cosechas
+que ya llegaron al MOB reportado; en el corte `202609` son las de 202401 a 202509,
+por lo que las estrategias sin cosechas maduras no aparecen.
+
+## Pruebas de integración
+
+`tests/integracion/test_datos_reales.py` usa el cubo local y se omite si no existe:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests\integracion -q
+```
+

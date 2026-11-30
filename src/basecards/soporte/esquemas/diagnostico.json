@@ -1,0 +1,47 @@
+{
+  "type": "object",
+  "required": [
+    "hallazgo_id",
+    "categoria_causa",
+    "causa_probable",
+    "solucion_sugerida",
+    "evidencia",
+    "incidentes_similares",
+    "requiere_revision_humana"
+  ],
+  "properties": {
+    "hallazgo_id": {"type": "string"},
+    "categoria_causa": {
+      "enum": [
+        "carga_incompleta",
+        "reexpresion",
+        "regla_contable",
+        "catalogo_nuevo",
+        "cambio_estrategia",
+        "deterioro_riesgo",
+        "error_fuente",
+        "desconocida"
+      ]
+    },
+    "causa_probable": {"type": "string", "maxLength": 800},
+    "solucion_sugerida": {"type": "string", "maxLength": 800},
+    "evidencia": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["llamada_id", "herramienta", "hallazgo"],
+        "properties": {
+          "llamada_id": {"type": "string"},
+          "herramienta": {"type": "string"},
+          "hallazgo": {"type": "string"}
+        }
+      }
+    },
+    "incidentes_similares": {
+      "type": "array",
+      "items": {"type": "string"},
+      "maxItems": 5
+    },
+    "requiere_revision_humana": {"type": "boolean"}
+  }
+}

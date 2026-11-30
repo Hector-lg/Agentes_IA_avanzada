@@ -12,6 +12,7 @@ métricas ni redacta. Solo valida, formatea y coloca el contenido.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,33 +53,26 @@ class PptxError(Exception):
 
 
 @dataclass(frozen=True)
-class _SeccionSkill:
+class SeccionSkill:
+    """Sección declarada en ``SKILL.md``.
+
+    ``clave`` identifica la sección en ``contenido``: ``portada``,
+    ``resumen_ejecutivo``, el nombre de la gráfica o tabla y, para la última,
+    su título en minúsculas y sin acentos (``siguientes_pasos``, ``drivers``).
+    """
+
+    clave: str
+    tipo: str  # portada | resumen | recurso | cierre
     titulo: str
     recurso: str | None
+    objetivo: str
 
 
-# Orden fijo del contrato de seguimiento de cosechas. El recurso es el nombre
-# de la gráfica o tabla que la sección debe insertar.
-SECCIONES: tuple[tuple[str, str, str | None, str], ...] = (
-    ("portada", "Portada", None, "Portada"),
-    ("resumen_ejecutivo", "Dos_Columnas", None, "Resumen ejecutivo"),
-    ("volumen_cosecha", "Titulo_y_Grafica", "volumen_cosecha", "Volumen por cosecha"),
-    ("curvas_over30", "Titulo_y_Grafica", "curvas_over30", "Curvas Over30 vs. esperada"),
-    ("curvas_ncl", "Titulo_y_Grafica", "curvas_ncl", "Curvas NCL vs. esperada"),
-    ("fuera_intervalo", "Tabla", "fuera_intervalo", "Cohortes fuera de intervalo"),
-    ("siguientes_pasos", "Cierre", None, "Siguientes pasos"),
-)
-
-CLAVES_SECCION = frozenset(clave for clave, _, _, _ in SECCIONES)
-
-CLAVES_CONTENIDO: dict[str, frozenset[str]] = {
+CLAVES_POR_TIPO: dict[str, frozenset[str]] = {
     "portada": frozenset({"titulo", "subtitulo"}),
-    "resumen_ejecutivo": frozenset({"titulo", "vinetas", "columnas"}),
-    "volumen_cosecha": frozenset({"titulo", "nota"}),
-    "curvas_over30": frozenset({"titulo", "nota"}),
-    "curvas_ncl": frozenset({"titulo", "nota"}),
-    "fuera_intervalo": frozenset({"titulo", "nota"}),
-    "siguientes_pasos": frozenset({"titulo", "vinetas"}),
+    "resumen": frozenset({"titulo", "vinetas", "columnas"}),
+    "recurso": frozenset({"titulo", "nota"}),
+    "cierre": frozenset({"titulo", "vinetas"}),
 }
 
 DatosGrafica = Path | str | Mapping[str, Any]
@@ -129,8 +123,18 @@ def _limpiar_titulo(linea: str) -> str:
     return titulo.rstrip(".").strip()
 
 
-def _leer_secciones_skill(skill_ruta: Path) -> list[_SeccionSkill]:
-    archivo = skill_ruta / "SKILL.md"
+def _clave_de_titulo(titulo: str) -> str:
+    sin_acentos = unicodedata.normalize("NFKD", titulo).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "_", sin_acentos.lower()).strip("_")
+
+
+def leer_secciones_skill(skill_ruta: Path) -> list[SeccionSkill]:
+    """Lee el contrato de secciones de ``SKILL.md``.
+
+    La primera sección es la portada, la segunda el resumen, la última el cierre
+    y las intermedias declaran entre comillas invertidas su gráfica o tabla.
+    """
+    archivo = Path(skill_ruta) / "SKILL.md"
     if not archivo.is_file():
         raise PptxError("E-PPT-010", f"falta {archivo}", "SKILL.md")
     try:
@@ -138,10 +142,9 @@ def _leer_secciones_skill(skill_ruta: Path) -> list[_SeccionSkill]:
     except (OSError, UnicodeDecodeError) as exc:
         raise PptxError("E-PPT-010", f"no se pudo leer SKILL.md: {exc}", "SKILL.md") from exc
 
-    cuerpo = _partir_frontmatter(texto)
     dentro = False
-    secciones: list[_SeccionSkill] = []
-    for linea in cuerpo.splitlines():
+    crudas: list[str] = []
+    for linea in _partir_frontmatter(texto).splitlines():
         limpia = linea.strip()
         if limpia.lower().startswith("## secciones"):
             dentro = True
@@ -151,31 +154,41 @@ def _leer_secciones_skill(skill_ruta: Path) -> list[_SeccionSkill]:
         if not dentro:
             continue
         coincidencia = re.match(r"^\d+\.\s+(.+)$", limpia)
-        if coincidencia is None:
-            continue
-        cruda = coincidencia.group(1)
-        recurso = re.search(r"`([a-z_][a-z0-9_]*)`", cruda)
-        secciones.append(
-            _SeccionSkill(
-                titulo=_limpiar_titulo(cruda),
-                recurso=recurso.group(1) if recurso else None,
-            )
-        )
+        if coincidencia is not None:
+            crudas.append(coincidencia.group(1))
+        elif crudas and limpia:
+            crudas[-1] = f"{crudas[-1]} {limpia}"
 
-    if len(secciones) != len(SECCIONES):
+    if len(crudas) < 4:
         raise PptxError(
             "E-PPT-010",
-            f"SKILL.md declara {len(secciones)} secciones; el contrato exige {len(SECCIONES)}",
+            f"SKILL.md declara {len(crudas)} secciones; se exigen al menos portada, "
+            "resumen, una gráfica o tabla y cierre",
             "SKILL.md",
         )
-    for (_, _, recurso_esperado, _), seccion in zip(SECCIONES, secciones, strict=True):
-        if recurso_esperado is not None and seccion.recurso != recurso_esperado:
-            raise PptxError(
-                "E-PPT-010",
-                f"la sección {seccion.titulo!r} declara el recurso {seccion.recurso!r}; "
-                f"se esperaba {recurso_esperado!r}",
-                "SKILL.md",
-            )
+
+    secciones: list[SeccionSkill] = []
+    for indice, cruda in enumerate(crudas):
+        titulo = _limpiar_titulo(cruda)
+        encontrado = re.search(r"`([a-z_][a-z0-9_]*)`", cruda)
+        recurso = encontrado.group(1) if encontrado else None
+        if indice == 0:
+            tipo, clave = "portada", "portada"
+        elif indice == 1:
+            tipo, clave = "resumen", "resumen_ejecutivo"
+        elif indice == len(crudas) - 1:
+            tipo, clave = "cierre", _clave_de_titulo(titulo)
+        else:
+            if recurso is None:
+                raise PptxError(
+                    "E-PPT-010",
+                    f"la sección {titulo!r} no declara su gráfica o tabla",
+                    "SKILL.md",
+                )
+            tipo, clave = "recurso", recurso
+        secciones.append(SeccionSkill(clave, tipo, titulo, recurso, cruda))
+    if len({seccion.clave for seccion in secciones}) != len(secciones):
+        raise PptxError("E-PPT-010", "hay secciones repetidas en SKILL.md", "SKILL.md")
     return secciones
 
 
@@ -775,15 +788,15 @@ def _insertar_tabla(
 # ---------------------------------------------------------------------------
 
 
-def _seccion(contenido: Mapping[str, Any], clave: str) -> Mapping[str, Any]:
-    valor = contenido.get(clave, {})
+def _seccion(contenido: Mapping[str, Any], seccion: SeccionSkill) -> Mapping[str, Any]:
+    valor = contenido.get(seccion.clave, {})
     if not isinstance(valor, Mapping):
-        raise PptxError("E-PPT-020", f"la sección {clave!r} debe ser un mapa")
-    desconocidas = set(valor) - CLAVES_CONTENIDO[clave]
+        raise PptxError("E-PPT-020", f"la sección {seccion.clave!r} debe ser un mapa")
+    desconocidas = set(valor) - CLAVES_POR_TIPO[seccion.tipo]
     if desconocidas:
         raise PptxError(
             "E-PPT-020",
-            f"la sección {clave!r} tiene claves no soportadas: {sorted(desconocidas)}",
+            f"la sección {seccion.clave!r} tiene claves no soportadas: {sorted(desconocidas)}",
         )
     return valor
 
@@ -981,13 +994,14 @@ def _crear_cierre(
     branding: Mapping[str, Any],
     seccion: Mapping[str, Any],
     defecto: str,
+    clave: str,
 ) -> None:
     slide = prs.slides.add_slide(_layout(prs, "Cierre"))
-    titulo = _titulo_texto(seccion, defecto, "siguientes_pasos")
-    _validar_sin_marcadores(titulo, "los siguientes pasos")
-    vinetas = _leer_vinetas(seccion, branding, "siguientes_pasos")
-    for vineta in vinetas:
-        _validar_sin_marcadores(vineta, "los siguientes pasos")
+    titulo = _titulo_texto(seccion, defecto, clave)
+    vinetas = _leer_vinetas(seccion, branding, clave)
+    if clave == "siguientes_pasos":
+        for texto in (titulo, *vinetas):
+            _validar_sin_marcadores(texto, "los siguientes pasos")
 
     margenes = branding.get("margenes_pulgadas", {})
     izquierda = Inches(float(margenes.get("izquierda", 0.6)))
@@ -1083,7 +1097,7 @@ def pptx_ensamblar(
     plantilla: Path | str | None = None,
     corte: str | None = None,
 ) -> Path:
-    """Ensambla las siete diapositivas del contrato y devuelve la ruta del archivo.
+    """Ensambla las diapositivas declaradas en ``SKILL.md`` y devuelve la ruta.
 
     Parameters
     ----------
@@ -1096,9 +1110,8 @@ def pptx_ensamblar(
         Diccionario con claves ``{{m.<metrica>.<cohorte>.<MOBn>|<formato>}}``
         y valores numéricos, tal como lo devuelve ``metricas_calcular``.
     contenido:
-        Texto ya redactado por sección. Claves admitidas: ``portada``,
-        ``resumen_ejecutivo``, ``volumen_cosecha``, ``curvas_over30``,
-        ``curvas_ncl``, ``fuera_intervalo`` y ``siguientes_pasos``.
+        Texto ya redactado por sección, con las claves de
+        ``leer_secciones_skill``.
     graficas:
         Ruta de imagen (gráficas de matplotlib) o mapa ``categorias``/``series``
         (gráficas nativas) por nombre de gráfica de ``charts.yaml``.
@@ -1135,14 +1148,14 @@ def pptx_ensamblar(
     if not isinstance(tablas, Mapping):
         raise PptxError("E-PPT-043", "tablas debe ser un mapa")
 
-    desconocidas = set(contenido) - CLAVES_SECCION
+    secciones = leer_secciones_skill(ruta_skill)
+    desconocidas = set(contenido) - {seccion.clave for seccion in secciones}
     if desconocidas:
         raise PptxError(
             "E-PPT-020",
             f"secciones de contenido desconocidas: {sorted(desconocidas)}",
         )
 
-    secciones_skill = _leer_secciones_skill(ruta_skill)
     titulo_skill = _leer_titulo_skill(ruta_skill)
     branding = _cargar_branding()
     definiciones, estilos = _cargar_charts(ruta_skill)
@@ -1157,82 +1170,42 @@ def pptx_ensamblar(
                 corte = coincidencia.group("cohorte")
                 break
 
-    _crear_portada(
-        prs,
-        branding,
-        _seccion(contenido, "portada"),
-        secciones_skill[0].titulo,
-        corte,
-        titulo_skill,
-    )
-    _crear_resumen(
-        prs,
-        branding,
-        _seccion(contenido, "resumen_ejecutivo"),
-        secciones_skill[1].titulo,
-    )
-    _crear_grafica(
-        prs,
-        branding,
-        estilos,
-        definiciones,
-        _seccion(contenido, "volumen_cosecha"),
-        secciones_skill[2].titulo,
-        "volumen_cosecha",
-        graficas.get("volumen_cosecha"),
-        metricas,
-        corte,
-    )
-    _crear_grafica(
-        prs,
-        branding,
-        estilos,
-        definiciones,
-        _seccion(contenido, "curvas_over30"),
-        secciones_skill[3].titulo,
-        "curvas_over30",
-        graficas.get("curvas_over30"),
-        metricas,
-        corte,
-    )
-    _crear_grafica(
-        prs,
-        branding,
-        estilos,
-        definiciones,
-        _seccion(contenido, "curvas_ncl"),
-        secciones_skill[4].titulo,
-        "curvas_ncl",
-        graficas.get("curvas_ncl"),
-        metricas,
-        corte,
-    )
-    _crear_tabla(
-        prs,
-        branding,
-        estilos,
-        definiciones,
-        _seccion(contenido, "fuera_intervalo"),
-        secciones_skill[5].titulo,
-        "fuera_intervalo",
-        tablas.get("fuera_intervalo"),
-        metricas,
-        corte,
-    )
-    _crear_cierre(
-        prs,
-        branding,
-        _seccion(contenido, "siguientes_pasos"),
-        secciones_skill[6].titulo,
-    )
+    for seccion in secciones:
+        texto = _seccion(contenido, seccion)
+        if seccion.tipo == "portada":
+            _crear_portada(prs, branding, texto, seccion.titulo, corte, titulo_skill)
+        elif seccion.tipo == "resumen":
+            _crear_resumen(prs, branding, texto, seccion.titulo)
+        elif seccion.tipo == "cierre":
+            _crear_cierre(prs, branding, texto, seccion.titulo, seccion.clave)
+        else:
+            definicion = definiciones.get(seccion.clave)
+            if definicion is None:
+                raise PptxError(
+                    "E-PPT-040", f"la gráfica {seccion.clave!r} no está en charts.yaml"
+                )
+            es_tabla = definicion.get("tipo") == "tabla"
+            crear, fuentes = (_crear_tabla, tablas) if es_tabla else (_crear_grafica, graficas)
+            crear(
+                prs,
+                branding,
+                estilos,
+                definiciones,
+                texto,
+                seccion.titulo,
+                seccion.clave,
+                fuentes.get(seccion.clave),
+                metricas,
+                corte,
+            )
 
     _sustituir_en_presentacion(prs, metricas)
     _verificar_sin_marcadores(prs)
 
-    if len(prs.slides) != len(SECCIONES):
+    if len(prs.slides) != len(secciones):
         raise PptxError(
             "E-PPT-060",
-            f"se generaron {len(prs.slides)} diapositivas; se esperaban {len(SECCIONES)}",
+            f"se generaron {len(prs.slides)} diapositivas; se esperaban {len(secciones)}",
         )
 
     prs.core_properties.title = str(contenido.get("portada", {}).get("titulo", titulo_skill))

@@ -27,6 +27,7 @@ _EXPORTADOS: dict[str, str] = {
     "metricas_calcular": "metricas",
     "metricas_agrupar": "metricas",
     "GraficaError": "graficas",
+    "cifras_esperadas": "cifras",
     "graficas_generar": "graficas",
     "PptxError": "pptx_ensamblar",
     "formatear_valor": "pptx_ensamblar",

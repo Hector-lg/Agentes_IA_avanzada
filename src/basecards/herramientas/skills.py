@@ -406,6 +406,10 @@ class Grafica(BaseModel):
     columnas: list[str] = Field(default_factory=list)
     max_filas: int | None = None
     filtro: str | None = None
+    # Corte transversal: MOB en el que se evalúa una gráfica o tabla sin eje MOB.
+    mob: int | None = None
+    # Métrica por la que se ordena (de mayor a menor) una tabla de métricas.
+    orden: str | None = None
 
     @field_validator("max_filas")
     @classmethod
@@ -887,6 +891,27 @@ def _validar_graficas(
                     "charts.yaml",
                     f"{ruta}.indicador",
                 )
+        mob_max = columnas.get("MOB", {}).get("max")
+        if grafica.mob is not None and (
+            grafica.mob < 0 or (mob_max is not None and grafica.mob > mob_max)
+        ):
+            acc.error("E-SKL-034", f"mob fuera de rango {grafica.mob}", "charts.yaml", ruta)
+        if grafica.tipo == "tabla" and grafica.origen == "metricas":
+            for columna in grafica.columnas:
+                if columna not in dimensiones and columna not in metricas:
+                    acc.error(
+                        "E-SKL-034",
+                        f"la columna '{columna}' no es dimensión ni métrica",
+                        "charts.yaml",
+                        f"{ruta}.columnas",
+                    )
+        if grafica.orden is not None and grafica.orden not in grafica.columnas:
+            acc.error(
+                "E-SKL-034",
+                f"orden '{grafica.orden}' no es una columna de la tabla",
+                "charts.yaml",
+                f"{ruta}.orden",
+            )
         for serie in grafica.series:
             if doc_metricas is not None and serie.metrica not in metricas:
                 acc.error(

@@ -45,6 +45,7 @@ class GraphState(TypedDict, total=False):
 
     skill: dict[str, Any] | str
     cohorte: str
+    corte: str | None
     mob_min: int
     mob_max: int
     datos: str | None
@@ -279,6 +280,11 @@ def _section_id_from_location(ubicacion: str, secciones: list[dict[str, Any]]) -
     return None
 
 
+def _corte(state: GraphState) -> str | None:
+    cohorte = state["cohorte"]
+    return state.get("corte") or (None if cohorte == "todas" else cohorte)
+
+
 def _contenido_desde_redaccion(state: GraphState) -> dict[str, dict[str, Any]]:
     ultimas: dict[str, str] = {}
     for item in state.get("secciones_redactadas", []):
@@ -292,7 +298,9 @@ def _contenido_desde_redaccion(state: GraphState) -> dict[str, dict[str, Any]]:
             continue
         texto = ultimas[identificador]
         if seccion["tipo"] == "portada":
-            valor = {"titulo": texto, "subtitulo": f"Corte {state['cohorte']}"}
+            valor = {"titulo": texto}
+            if _corte(state):
+                valor["subtitulo"] = f"Corte {_corte(state)}"
         elif seccion["tipo"] in {"resumen", "cierre"}:
             valor = {"titulo": seccion["titulo"], "vinetas": [texto]}
         else:
@@ -529,7 +537,7 @@ def construir_grafo(
                 contenido=contenido,
                 graficas=graficas,
                 tablas=tablas,
-                corte=state["cohorte"],
+                corte=_corte(state),
             )
             return {"ruta_pptx": str(salida), "tablas": tablas, "error": None}
         except Exception as exc:  # noqa: BLE001

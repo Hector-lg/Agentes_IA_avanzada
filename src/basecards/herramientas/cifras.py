@@ -54,6 +54,7 @@ def cifras_esperadas(
     etiquetas = _etiquetas_catalogo(Path(skill_ruta))
     for tabla in tablas.values():
         columnas = tabla.get("columnas", [])
+        etiquetas += columnas  # encabezados como "tasa_over30"
         for fila in tabla.get("filas", []):
             etiquetas += [celda for celda in _celdas(fila, columnas) if isinstance(celda, str)]
     fijas = tuple(etiquetas)

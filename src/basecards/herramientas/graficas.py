@@ -281,7 +281,7 @@ def _grafica_nativa(
         filas = metricas_agrupar(
             skill_ruta,
             cohorte_consulta,
-            0,
+            grafica.mob or 0,
             _mob_max(skill_ruta),
             agrupacion,
             datos=datos,
@@ -466,6 +466,50 @@ def _tabla(grafica: Grafica, cohorte: str) -> dict[str, Any]:
     }
 
 
+def _tabla_metricas(
+    grafica: Grafica,
+    skill_ruta: Path,
+    cohorte: str,
+    datos: Path | str | None,
+    tabla: str | None,
+) -> dict[str, Any]:
+    """Tabla de métricas del DSL agrupadas por las dimensiones de ``columnas``."""
+    documento = _cargar_metricas(skill_ruta)
+    columnas = list(grafica.columnas)
+    dimensiones = [columna for columna in columnas if columna not in documento.metricas]
+    if not dimensiones or grafica.mob is None:
+        raise GraficaError(
+            "E-GRF-007", "la tabla de métricas exige dimensiones y mob", "charts.yaml"
+        )
+    try:
+        filas = metricas_agrupar(
+            skill_ruta,
+            cohorte,
+            grafica.mob,
+            _mob_max(skill_ruta),
+            dimensiones,
+            datos=datos,
+            tabla=tabla,
+        )
+    except MetricaError as exc:
+        raise GraficaError(exc.codigo, exc.mensaje, exc.ruta) from exc
+    if not filas:
+        raise GraficaError("E-GRF-003", "la agrupación no devolvió filas", "charts.yaml")
+    if grafica.orden is not None:
+        filas.sort(key=lambda fila: fila[grafica.orden], reverse=True)
+    if grafica.max_filas:
+        filas = filas[: grafica.max_filas]
+    return {
+        "columnas": columnas,
+        "filas": [[fila[columna] for columna in columnas] for fila in filas],
+        "formatos": {
+            columna: documento.metricas[columna].formato
+            for columna in columnas
+            if columna in documento.metricas
+        },
+    }
+
+
 # ---------------------------------------------------------------------------
 # API pública
 # ---------------------------------------------------------------------------
@@ -498,6 +542,8 @@ def graficas_generar(
             "E-GRF-002", f"la gráfica {grafica_id!r} no está en charts.yaml", "charts.yaml"
         )
 
+    if grafica.tipo == "tabla" and grafica.origen == "metricas":
+        return {"tabla": _tabla_metricas(grafica, ruta, cohorte, datos, tabla)}
     if grafica.tipo == "tabla":
         return {"tabla": _tabla(grafica, cohorte)}
     if grafica.tipo in {"abanico", "mapa_calor"}:

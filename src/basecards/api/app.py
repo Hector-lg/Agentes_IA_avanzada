@@ -1,11 +1,14 @@
-"""Aplicación FastAPI: identidad, salud y rutas de agentes.
+"""Aplicación FastAPI: identidad, salud, rutas de agentes y del MPDC.
 
 ``crear_app`` arma el proceso. En el arranque corre ``verificar_contexto``
 (RP-09). Si falla, o si no hay red con el LLM, la app igual queda arriba:
 ``/health`` responde y las rutas de agentes devuelven 503.
 
-``POST /score-cohorte`` no se registra. ``montar_score_cohorte`` es el punto
-donde el Integrante 1 enganchará su router.
+``montar_score_cohorte`` monta las rutas del MPDC del Integrante 1
+(``POST /score-cohorte``, ``/salud``, ``/modelo``, ``/ranking-estrategias`` y
+``/cohortes``). El ``app`` de este módulo, el que levanta uvicorn, carga el
+MPDC de las variables de entorno al arrancar. ``crear_app()`` sin
+``cargar_mpdc`` no lo carga, así las pruebas de la plataforma no leen el corte.
 """
 
 from __future__ import annotations
@@ -20,6 +23,9 @@ from fastapi import FastAPI
 from basecards.api.rutas_aprobaciones import router as router_aprobaciones
 from basecards.api.rutas_copiloto import invocar_copiloto
 from basecards.api.rutas_copiloto import router as router_copiloto
+from basecards.api.rutas_mpdc import Estado as EstadoMPDC
+from basecards.api.rutas_mpdc import estado_desde_entorno
+from basecards.api.rutas_mpdc import router as router_mpdc
 from basecards.api.rutas_salud import SONDAS, Sonda
 from basecards.api.rutas_salud import router as router_salud
 from basecards.plataforma.config import Settings, obtener_settings
@@ -33,9 +39,16 @@ Invocar = Callable[[str, dict[str, Any]], dict[str, Any]]
 Verificar = Callable[..., int]
 
 
-def montar_score_cohorte(aplicacion: FastAPI) -> None:
-    """Punto de montaje de ``POST /score-cohorte``. Hoy no registra rutas."""
-    del aplicacion
+def montar_score_cohorte(
+    aplicacion: FastAPI, mpdc: EstadoMPDC | None = None, *, cargar: bool = False
+) -> None:
+    """Monta las rutas del MPDC. Con ``cargar``, el arranque lo lee de las variables.
+
+    Sin ``mpdc`` ni ``cargar``, las rutas del MPDC responden 503.
+    """
+    aplicacion.state.mpdc = mpdc if mpdc is not None else EstadoMPDC(error="no se cargó")
+    aplicacion.state.cargar_mpdc = mpdc is None and cargar
+    aplicacion.include_router(router_mpdc)
 
 
 @asynccontextmanager
@@ -56,6 +69,8 @@ async def _lifespan(aplicacion: FastAPI):
     else:
         aplicacion.state.agentes_disponibles = True
         aplicacion.state.motivo_agentes = ""
+    if aplicacion.state.cargar_mpdc:
+        aplicacion.state.mpdc = estado_desde_entorno()
     yield
 
 
@@ -66,8 +81,13 @@ def crear_app(
     sondas: dict[str, Sonda] | None = None,
     invocar: Invocar | None = None,
     clave_jwt: Any | None = None,
+    mpdc: EstadoMPDC | None = None,
+    cargar_mpdc: bool = False,
 ) -> FastAPI:
-    """Construye la API. ``clave_jwt`` solo la usan las pruebas, en lugar del JWKS."""
+    """Construye la API. ``clave_jwt`` solo la usan las pruebas, en lugar del JWKS.
+
+    ``mpdc`` fija el estado del MPDC (pruebas); ``cargar_mpdc`` lo carga al arrancar.
+    """
     aplicacion = FastAPI(title="Base Cards", lifespan=_lifespan)
     aplicacion.state.settings = settings or obtener_settings()
     aplicacion.state.verificar = verificar or verificar_contexto
@@ -79,8 +99,8 @@ def crear_app(
     aplicacion.include_router(router_salud)
     aplicacion.include_router(router_copiloto)
     aplicacion.include_router(router_aprobaciones)
-    montar_score_cohorte(aplicacion)
+    montar_score_cohorte(aplicacion, mpdc, cargar=cargar_mpdc)
     return aplicacion
 
 
-app = crear_app()
+app = crear_app(cargar_mpdc=True)

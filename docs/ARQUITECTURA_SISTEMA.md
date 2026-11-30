@@ -31,7 +31,7 @@ La arquitectura separa tres responsabilidades. El código determinista valida, c
 
 **Datos y validación.** pandas 3.1.1 y PyArrow 26.0.1 preparan y serializan el cubo; DuckDB 2.0.0 consulta archivos Parquet en solo lectura; Pandera 0.36.0, JSON Schema 4.26.0 y PyYAML 6.0.3 validan paquetes, predicciones y skills; NumPy 2.5.4 sostiene los cálculos numéricos.
 
-**Núcleo analítico y ML.** scikit-learn 1.7.2 implementa los modelos auxiliares de anomalías, prioridad y baselines (referencias base). El MPDC (Modelo de Pronóstico de Desempeño por Cohorte) se contrata con gradient boosting cuantílico de LightGBM, CQR (calibración conformalizada de regresión cuantílica), atribuciones SHAP y registro en MLflow. El entrenamiento, la puntuación, el backtest y el registro se referencian en `src/basecards/ml/entrenar.py (pendiente / archivo)`, `src/basecards/ml/scoring.py (pendiente / archivo)` y `src/basecards/ml/registro.py (pendiente / archivo)`; las dependencias de entrenamiento se incorporan con ese módulo.
+**Núcleo analítico y ML.** scikit-learn 1.7.2 implementa los modelos auxiliares de anomalías, prioridad y baselines (referencias base). El MPDC (Modelo de Pronóstico de Desempeño por Cohorte) se contrata con gradient boosting cuantílico de LightGBM, CQR (calibración conformalizada de regresión cuantílica), atribuciones SHAP y registro en MLflow. El entrenamiento, el backtest, la calibración, la puntuación y el registro viven en `src/basecards/modelo/` (`entrenar.py`, `backtest.py`, `calibracion.py`, `puntuar.py` y `registro.py`); LightGBM 4.7.0 y MLflow 3.18.0 ya están fijados en `pyproject.toml`.
 
 **Documentos y gráficas.** python-pptx 1.0.2, python-docx 1.2.0, openpyxl 3.1.5, xlsxwriter 3.3.1, ReportLab 5.1.0, pypdf 7.1.0, matplotlib 3.11.2, markdown 3.11.3, Jinja2 3.1.6 y lxml 6.1.3 cubren el ensamblaje, la lectura, la conversión y la verificación de archivos.
 
@@ -114,9 +114,9 @@ Las variables que intervienen en las fórmulas son: `ACCOUNTS` (número de cuent
 La preparación ejecuta cuatro pasos deterministas:
 
 1. **Carga y normalización.** `cargar_csv` acepta encabezados de negocio o los códigos heredados `dummiN` del archivo fuente; `normalizar_catalogos` aplica la regla N-01 (normalización de catálogos) y recorta espacios finales; `castear_tipos` fija enteros, reales y textos.
-2. **Tipado y serialización.** El DataFrame se convierte una vez a Parquet con tipos explícitos; DuckDB lo consulta en solo lectura.
+2. **Tipado y serialización.** `ingerir_csv` (`src/basecards/ingesta/corte.py`, CLI `python -m basecards.ingesta`) convierte el DataFrame una vez a `data/cortes/{corte}/base_cards.parquet` con tipos explícitos y deja un manifiesto con hashes y dictamen; DuckDB lo consulta en solo lectura.
 3. **Validación por familias.** El catálogo se agrupa en cuatro familias: reglas de esquema y tipos (R), reglas de plausibilidad (P), reglas de continuidad entre cortes (C) y reglas de normalización de catálogos (N). Cada regla tiene un identificador estable que aparece en los hallazgos y en los tickets. Las funciones `evaluar_esquema`, `evaluar_r`, `evaluar_p` y `evaluar_c` cubren esas familias.
-4. **Dictamen.** `validar_corte` devuelve un resultado con fecha de corte, dictamen `apto` o `no apto`, filas, filas normalizadas, hallazgos y detalle. Las filas con fallas críticas no alimentan el entrenamiento.
+4. **Dictamen.** `validar_corte` devuelve un resultado con fecha de corte, dictamen `apto` o `no apto`, filas, filas normalizadas, hallazgos y detalle. Las filas con fallas críticas no alimentan el entrenamiento, y un corte `no apto` no se entrena ni se puntúa.
 
 Las reglas operativas viven en `config/reglas/base_cards.yaml`. `config/indicadores.yaml` fija los denominadores: `ENRAMTS` para la tasa de pérdida sobre saldo, `ENRACCTS` para la tasa Over30 y `ACCOUNTS` para el margen por cuenta. `config/predicciones.yaml` fija el contrato de la tabla de predicciones, la exposición mínima de 200 cuentas y el umbral de monto crítico. La línea base de calidad se mide antes de cualquier prueba: los errores sembrados se aplican sobre una copia y se comparan contra las reglas que ya fallan en el CSV original.
 
@@ -124,19 +124,21 @@ Las reglas operativas viven en `config/reglas/base_cards.yaml`. `config/indicado
 
 El MPDC predice tres indicadores por cohorte y MOB:
 
-- tasa de pérdida del mes = `NCLAMTS / ENRAMTS`;
+- tasa de pérdida = `NCLAMTS / ENRAMTS`;
 - tasa Over30 = `OVER30ACCTS / ENRACCTS`;
-- margen por cuenta = `(REVENUE - NCLAMTS - EXPENSES_TOTAL) / ACCOUNTS`.
+- margen por cuenta = `MARGEN / ACCOUNTS`, con `MARGEN = REVENUE - NCLAMTS - Σ EXPENSES_TOTAL(m ≤ MOB)`.
 
-Las features (variables de entrada) son `MOB`; las siete dimensiones de la cohorte como categorías; `FAMILIA` (familia de estrategia, Recalibration o DARIA); `SCORE_ORD` (posición del rango de puntaje dentro de su familia); el mes del año de `VINTAGE`; y tres variables de originación tomadas del MOB 0 de la misma cohorte: el logaritmo de `ACCOUNTS`, la línea promedio por cuenta (`CREDITLINESAMTS / ACCOUNTS`) y la utilización inicial (`ENRAMTS / CREDITLINESAMTS`).
+El cubo trae `NCLAMTS` y `REVENUE` acumulados al MOB y los gastos del mes (`acumulado: true` en `config/indicadores.yaml`): por eso el margen resta los gastos acumulados y la tasa de pérdida puede pasar de 1. `src/basecards/modelo/indicadores.py` arma los tres indicadores.
 
-La prevención de fuga es estructural: ninguna feature usa métricas del mismo MOB que se predice ni de MOB posteriores. Se excluyen las filas que fallan reglas críticas y las celdas con `ENRACCTS < 200`; el reporte de entrenamiento indica cuántas filas se excluyen por cada motivo. Los pesos de entrenamiento son `ENRAMTS` para la tasa de pérdida, `ENRACCTS` para Over30 y `ACCOUNTS` para el margen.
+Las features (variables de entrada) son `MOB`; `STRATEGY`, `STRATEGY_SEGMENT`, `PRODUCT`, `CHANNEL` y `AGE_TAG` como categorías; `FAMILIA` (familia de estrategia, Recalibration o DARIA); `SCORE_ORD` (posición del rango de puntaje dentro de su familia, en lugar de `SCORE_TAG`); el mes del año de `VINTAGE`, que no entra como categoría para poder pronosticar cosechas que el modelo no vio; y tres variables de originación tomadas del MOB 0 de la misma cohorte: el logaritmo de `ACCOUNTS`, la línea promedio por cuenta (`CREDITLINESAMTS / ACCOUNTS`) y la utilización inicial (`ENRAMTS / CREDITLINESAMTS`). `construir_tabla` (`src/basecards/modelo/features.py`) arma la tabla de una fila por cohorte × MOB.
+
+La prevención de fuga es estructural: ninguna feature usa métricas del mismo MOB que se predice ni de MOB posteriores. Se excluyen las filas del mes del corte, las que fallan reglas críticas, las que tienen nulos y las que no tienen exposición (`ENRACCTS < 1`, `modelo.exposicion_minima` en `config/modelo.yaml`; con 200, como propone el PRD, en el cubo sintético quedarían 740 filas). La exposición mínima de 200 cuentas aplica a K-01. El reporte de entrenamiento indica cuántas filas se excluyen por cada motivo. Los pesos de entrenamiento son `ENRAMTS` para la tasa de pérdida, `ENRACCTS` para Over30 y `ACCOUNTS` para el margen.
 
 ### 2.4 Modelo MPDC, calibración y validación
 
-El MPDC usa regresión cuantílica con gradient boosting de LightGBM, cuantiles 5 %, 50 % y 95 % (columnas `q05`, `q50` y `q95`) y pérdida pinball, que penaliza de forma asimétrica los errores por encima y por debajo del cuantil. Se entrena un modelo por indicador y por cuantil: nueve modelos. Los hiperparámetros iniciales son `n_estimators=600`, `learning_rate=0.03`, `num_leaves=31`, `min_child_samples=50`, `subsample=0.8`, `colsample_bytree=0.8` y `random_state=42`; se ajustan con validación temporal.
+El MPDC usa regresión cuantílica con gradient boosting de LightGBM, cuantiles 5 %, 50 % y 95 % (columnas `q05`, `q50` y `q95`) y pérdida pinball, que penaliza de forma asimétrica los errores por encima y por debajo del cuantil. Se entrena un modelo por indicador y por cuantil: nueve modelos. Los hiperparámetros iniciales son `n_estimators=600`, `learning_rate=0.03`, `num_leaves=31`, `min_child_samples=50`, `subsample=0.8`, `colsample_bytree=0.8` y `random_state=42`, en `config/modelo.yaml`.
 
-La calibración CQR se aplica sobre una ventana separada para que la banda 5–95 conserve la cobertura declarada en cohortes jóvenes. Si `q05 > q50` o `q50 > q95` en alguna fila, los tres valores se ordenan. Para DARIA 2.0, con información de solo los MOB 0 y 1, el intervalo se amplía con un factor calibrado en el backtest.
+La calibración CQR usa los residuos fuera de tiempo del backtest: calcula un desplazamiento `Q` por tramo de MOB (0–3, 4–12 y 13+) y, cuando hay al menos 500 residuos, por familia × tramo; la banda calibrada es `[q05 − Q, q95 + Q]`. Así se amplía la banda de las cohortes jóvenes y de DARIA, que tiene menos historia, sin un factor aparte. Si `q05 > q50` o `q50 > q95` en alguna fila, los tres valores se ordenan.
 
 El modelo auxiliar M4 pronostica la tasa Over30 a tres MOB con `LGBMRegressor(objective="regression_l1")`, rezagos de la tasa observada en t, t−1 y t−2, y su pendiente. Los baselines interpretables son la curva promedio por MOB y familia de estrategia y un `DecisionTreeRegressor(max_depth=6)`.
 
@@ -146,9 +148,9 @@ Un modelo nuevo recibe el alias `champion` (modelo vigente) en MLflow solo si me
 
 ### 2.5 Salidas, gobierno y modelos auxiliares
 
-El registro de MLflow conserva los nueve modelos MPDC, el modelo M4, la ficha del modelo y el alias `champion`. La tabla `predicciones_cohorte` conserva, por cohorte y `MOB`, los cuantiles 5 %, 50 % y 95 % (`q05`, `q50` y `q95`) de cada indicador, el valor observado, la desviación normalizada, la bandera `fuera_de_intervalo`, los tres drivers principales y la versión del modelo; cada corte deja además un archivo Parquet con el mismo contrato para consumo analítico.
+El bundle versionado (`artefactos/modelos/mpdc/v{N}/`, con el SHA-256 de cada archivo) y el registro de MLflow conservan los nueve modelos MPDC, el modelo M4, la ficha del modelo y el alias `champion`. `puntuar` (`src/basecards/modelo/puntuar.py`) escribe `data/predicciones/{corte}/predicciones.parquet` con el contrato `predicciones_cohorte` de `config/predicciones.yaml`: una fila por cohorte × `MOB` × indicador (`tasa_ncl` y `tasa_over30`, los que revisa K-01) con los cuantiles 5 %, 50 % y 95 % (`q05`, `q50` y `q95`), el valor observado, la desviación normalizada, la bandera `fuera_de_intervalo`, la exposición, los tres drivers principales y la versión del modelo. Los drivers se calculan en las filas nuevas del corte y en las candidatas a K-01. La misma tabla en PostgreSQL se referencia en `src/basecards/modelo/persistencia.py (pendiente / archivo)`.
 
-La ruta `POST /score-cohorte` recibe una cohorte, una lista de MOB y, opcionalmente, un valor observado; devuelve el modelo y su versión, la curva esperada, el margen esperado, el nivel de riesgo, la desviación y los drivers. La vista `ranking_estrategias` ordena estrategia y segmento por margen esperado ajustado por riesgo. Al terminar la puntuación, el MPDC publica el evento `predicciones_listas` con el corte y la versión del modelo.
+La ruta `POST /score-cohorte` recibe una cohorte, una lista de MOB y, opcionalmente, un valor observado; devuelve el modelo y su versión, la curva esperada, el margen esperado, el nivel de riesgo, la desviación y los drivers, además de la desviación de cada indicador y el pronóstico M4. Junto a ella, `GET /salud`, `GET /modelo`, `GET /ranking-estrategias` y `GET /cohortes` exponen el estado del champion, sus métricas, el ranking y las llaves del corte. `ranking_estrategias.parquet` ordena estrategia y segmento por margen esperado al MOB 12, que ya descuenta la pérdida; la vista `ranking_estrategias` en PostgreSQL llega con la persistencia. Al terminar la puntuación, el MPDC escribe el evento `predicciones_listas` con el corte y la versión del modelo en `evento_predicciones_listas.json`; su publicación en Redis también llega con la persistencia.
 
 Los modelos auxiliares completan la evidencia:
 
@@ -161,7 +163,7 @@ Los modelos auxiliares completan la evidencia:
 ### 2.6 Interacción del stack en esta capa
 
 1. La ingesta entrega un Parquet tipado y un dictamen; las filas con fallas críticas quedan fuera del entrenamiento.
-2. El entrenamiento produce modelos versionados, model card y predicciones; MLflow conserva parámetros, métricas, hash del corte y alias.
+2. El entrenamiento produce el bundle versionado y la model card; la puntuación produce las predicciones. MLflow conserva parámetros, métricas, hash del corte y alias.
 3. La validación de predicciones comprueba llave de cohorte, `MOB`, cuantiles, valor observado, desviación, exposición, drivers y versión del modelo.
 4. La detección de desviaciones consume la tabla de predicciones y crea sus hallazgos con `evaluar_k01`; no accede al objeto del modelo.
 5. El copiloto y la generación de archivos consumen el contrato de predicciones, no el modelo interno.
@@ -215,7 +217,7 @@ La API valida el token JWT y crea un `RunContext` (contexto de ejecución) con `
 
 `policy.check` (verificación de permisos) comprueba catálogo de herramientas, rol, efecto, límites, consultas de solo lectura, confianza y prioridad. `herramienta_segura` (envoltorio de cada herramienta) registra el resultado y acota la salida; `herramientas_de` entrega a cada agente solo su lista permitida; `registrar_regla` y `suscribir_bitacora` son los puntos de extensión para la política de tickets y la auditoría. `PostgresSaver` (checkpoint en PostgreSQL) guarda el estado; `PostgresStore` (almacén de preferencias) guarda las elecciones del usuario; `archivar_checkpoints` aplica la retención de 30 días; `ensamblar_contexto` ordena y acota el texto que recibe el LLM.
 
-La API expone `GET /health`, `POST /copiloto/preguntar` y `POST /aprobaciones/{id}`. El supervisor de intención se referencia en `src/basecards/agentes/supervisor.py (pendiente / archivo)` y clasifica mensajes de texto libre con salida estructurada; los eventos se enrutan por código.
+La API expone `GET /health`, `POST /copiloto/preguntar` y `POST /aprobaciones/{id}`; `montar_score_cohorte` agrega las rutas del MPDC (sección 2.5), que exigen el mismo JWT salvo `/salud`. El supervisor de intención se referencia en `src/basecards/agentes/supervisor.py (pendiente / archivo)` y clasifica mensajes de texto libre con salida estructurada; los eventos se enrutan por código.
 
 ### 3.3 Soporte de datos: ingesta, desviaciones y tickets
 
@@ -392,9 +394,11 @@ La ejecución inicia en la API o en un evento de corte, pasa por un worker y ter
 | Plataforma común: memoria y checkpoints | `src/basecards/plataforma/memoria.py`; `src/basecards/plataforma/contexto_prompt.py` | `crear_checkpointer`, `crear_store`, `olvidar_preferencias`, `archivar_checkpoints`, `ensamblar_contexto` | Compilación de grafo, reanudación o gestión de preferencias. |
 | Plataforma común: supervisor de intención | `src/basecards/agentes/supervisor.py (pendiente / archivo)` | `clasificar_intencion`, `enrutar_evento` | Mensaje de texto libre o evento del sistema. |
 | Ingesta y validación: carga y reglas | `src/basecards/soporte/carga.py`; `src/basecards/soporte/pipeline_e1.py`; `src/basecards/soporte/reglas/r_reglas.py`; `src/basecards/soporte/reglas/p_reglas.py`; `src/basecards/soporte/reglas/c_reglas.py` | `cargar_csv`, `normalizar_catalogos`, `castear_tipos`, `perf_month`, `mob_max`, `corte_anterior_derivado`, `validar_corte`, `validar_dataframe`, `evaluar_esquema`, `evaluar_r`, `evaluar_p`, `evaluar_c` | Corte cargado, revalidación o programación. |
-| Pronóstico: entrenamiento y registro | `src/basecards/ml/entrenar.py (pendiente / archivo)`; `src/basecards/ml/scoring.py (pendiente / archivo)`; `src/basecards/ml/registro.py (pendiente / archivo)` | `entrenar_mpdc`, `backtest_rolling_origin`, `calibrar_cqr`, `puntuar_corte`, `registrar_champion`, `generar_model_card` | Corte apto y ventana de entrenamiento. |
+| Ingesta: Parquet tipado | `src/basecards/ingesta/corte.py` | `ingerir_csv`, `leer_corte`, `leer_manifiesto` | CSV del corte (`python -m basecards.ingesta`). |
+| Pronóstico: entrenamiento y registro | `src/basecards/modelo/entrenar.py`; `src/basecards/modelo/backtest.py`; `src/basecards/modelo/calibracion.py`; `src/basecards/modelo/bundle.py`; `src/basecards/modelo/ficha.py`; `src/basecards/modelo/registro.py` | `entrenar`, `preparar_datos`, `backtest`, `offsets_cqr`, `decidir_promocion`, `guardar_bundle`, `marcar_champion`, `ficha_modelo`, `registrar` | Corte apto y ventana de entrenamiento (`python -m basecards.modelo.entrenar`). |
+| Pronóstico: puntuación del corte | `src/basecards/modelo/puntuar.py`; `src/basecards/modelo/features.py`; `src/basecards/modelo/indicadores.py` | `puntuar`, `construir_tabla`, `agregar_indicadores`, `tabla_predicciones`, `cohortes_horizonte`, `ranking_estrategias`, `pronostico_m4` | Champion verificado y corte apto (`python -m basecards.modelo.puntuar`); al terminar escribe `predicciones_listas`. |
 | Pronóstico: contrato de predicciones | `src/basecards/soporte/predicciones/loader.py`; `src/basecards/soporte/predicciones/esquema.py`; `src/basecards/soporte/predicciones/mock.py`; `config/predicciones.yaml` | `cargar_predicciones`, `validar_esquema_predicciones`, `generar_predicciones_mock` | Evento `predicciones_listas` o consumo de K-01. |
-| Pronóstico: API de puntuación | `src/basecards/api/rutas_score.py (pendiente / archivo)`; `src/basecards/api/app.py` | `montar_score_cohorte`, `puntuar_cohorte` | `POST /score-cohorte`. |
+| Pronóstico: API de puntuación | `src/basecards/api/rutas_mpdc.py`; `src/basecards/api/esquemas.py`; `src/basecards/api/app.py` | `montar_score_cohorte`, `cargar_estado`, `score_cohorte`, `ranking`, `cohortes` | `POST /score-cohorte`, `GET /ranking-estrategias`, `GET /cohortes`, `GET /salud` y `GET /modelo`. |
 | Detección de desviaciones: comparación | `src/basecards/soporte/pipeline_e3.py`; `src/basecards/soporte/reglas/k_reglas.py` | `comparar_curva_esperada`, `validar_corte_e1_e3`, `evaluar_k01` | Predicciones y valores observados disponibles. |
 | Detección de desviaciones: enriquecimiento | `src/basecards/soporte/consolidar.py`; `src/basecards/soporte/enriquecer.py`; `src/basecards/soporte/prioridad.py`; `src/basecards/soporte/confianza.py`; `src/basecards/soporte/diagnostico_determinista.py` | `consolidar_hallazgos`, `enriquecer_hallazgos`, `calcular_prioridad`, `calcular_confianza`, `diagnosticar_determinista` | Hallazgos de ingesta y comparación consolidados. |
 | Tickets: política de acciones | `src/basecards/soporte/politica.py`; `src/basecards/plataforma/policy.py`; `config/politica.yaml` | `aplicar_politica`, `check` | Hallazgo con prioridad y confianza. |
@@ -466,11 +470,11 @@ sequenceDiagram
 - **Cosecha (vintage).** Mes de apertura de un grupo de cuentas, expresado como año y mes; columna `VINTAGE`.
 - **MOB (mes en libro).** Número de meses transcurridos desde la apertura de la cuenta; el primer mes es `MOB 0`.
 - **Corte.** Archivo mensual del cubo con una fecha de referencia; todas las reglas y métricas se evalúan contra ese corte.
-- **Exposición.** Cuentas o saldo elegibles para medir un indicador; las celdas con menos de 200 cuentas expuestas se excluyen del entrenamiento.
+- **Exposición.** Cuentas o saldo elegibles para medir un indicador; K-01 solo evalúa celdas con al menos 200 cuentas expuestas y el entrenamiento excluye las que no tienen exposición.
 - **Reexpresión.** Cambio retroactivo de los valores de un corte anterior; se detecta comparando el corte actual contra el corte anterior derivado.
 - **NCL (pérdida neta por incumplimiento).** Monto de pérdida por créditos que dejaron de pagarse, neto de recuperaciones.
 - **Over30.** Cuentas con más de 30 días de atraso; su tasa se mide sobre `ENRACCTS`.
-- **Margen por cuenta.** `(REVENUE - NCLAMTS - EXPENSES_TOTAL) / ACCOUNTS`.
+- **Margen por cuenta.** `MARGEN / ACCOUNTS`, con `MARGEN = REVENUE - NCLAMTS - Σ EXPENSES_TOTAL(m ≤ MOB)`, porque ingresos y pérdida vienen acumulados al MOB.
 - **Recalibration y DARIA.** Familias de estrategia de originación presentes en el cubo; cada una tiene reglas de vigencia y mezcla esperada por cosecha.
 - **Puntaje (score).** Valor ordinal que resume el riesgo de originación; el sistema usa `SCORE_ORD` dentro de la familia de estrategia.
 - **KPI (indicador clave de desempeño).** Métrica con meta explícita; por ejemplo, el MAPE de Over30 a tres MOB.

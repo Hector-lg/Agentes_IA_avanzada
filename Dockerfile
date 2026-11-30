@@ -1,5 +1,10 @@
 FROM python:3.13-slim
 
+# LightGBM (MPDC) carga el runtime de OpenMP al importarse y la imagen slim no lo trae
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 COPY requirements.txt .

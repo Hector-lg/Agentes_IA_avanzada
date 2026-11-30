@@ -122,6 +122,9 @@ def test_aprobacion_autenticada_responde_501(fabrica, firmar) -> None:
     assert respuesta.status_code == 501
 
 
-def test_score_cohorte_no_esta_montado(fabrica) -> None:
+def test_score_cohorte_exige_jwt_y_sin_mpdc_responde_503(fabrica, firmar) -> None:
+    """Las rutas del MPDC exigen el JWT; sin ``cargar_mpdc`` no hay modelo y responden 503."""
     with fabrica() as cliente:
-        assert cliente.post("/score-cohorte").status_code == 404
+        assert cliente.post("/score-cohorte").status_code == 401
+        assert cliente.get("/modelo", headers=_cabecera(firmar())).status_code == 503
+        assert cliente.get("/salud").status_code == 503

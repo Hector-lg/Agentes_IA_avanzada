@@ -1,10 +1,11 @@
-"""Enriquece hallazgos consolidados con prioridad, confianza, diagnóstico y política."""
+"""Enriquece hallazgos consolidados con contexto, prioridad, confianza, diagnóstico y política."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from basecards.soporte.confianza import calcular_confianza
+from basecards.soporte.contexto import precargar_contexto
 from basecards.soporte.diagnostico_determinista import Diagnostico, diagnosticar_determinista
 from basecards.soporte.hallazgos import Hallazgo
 from basecards.soporte.politica import DecisionPolitica, aplicar_politica
@@ -15,27 +16,38 @@ def enriquecer_hallazgo(
     hallazgo: Hallazgo,
     *,
     fecha_corte: int = 202609,
-    similitud_max_incidente: float = 0.0,
+    similitud_max_incidente: float | None = None,
     usar_diagnostico_determinista: bool = True,
+    precargar: bool = True,
 ) -> Hallazgo:
-    """Adjunta a ``detalle``: prioridad, confianza, diagnóstico y acciones de política."""
+    """Adjunta contexto, prioridad, confianza, diagnóstico y acciones de política."""
+    detalle = dict(hallazgo.detalle)
+    ctx = None
+    sim = 0.0 if similitud_max_incidente is None else float(similitud_max_incidente)
+
+    if precargar:
+        ctx = precargar_contexto(hallazgo)
+        detalle["contexto_precargado"] = ctx.to_dict()
+        if similitud_max_incidente is None:
+            sim = ctx.similitud_max
+
     prio: ResultadoPrioridad = calcular_prioridad(hallazgo, fecha_corte=fecha_corte)
 
-    # Sin incidentes aún (#20): similitud=0. Con diagnóstico determinista, consistencia=1.
     consistencia = 1.0 if usar_diagnostico_determinista else 0.5
     conf = calcular_confianza(
         hallazgo,
-        similitud_max_incidente=similitud_max_incidente,
+        similitud_max_incidente=sim,
         consistencia=consistencia,
     )
 
     diag: Diagnostico | None = None
     if usar_diagnostico_determinista:
+        ids_inc = [str(i.get("incidente_id")) for i in (ctx.incidentes_similares if ctx else [])]
         diag = diagnosticar_determinista(
             hallazgo,
             requiere_revision_humana=conf.requiere_revision_humana,
+            incidentes_similares=ids_inc,
         )
-        # Recalcular revisión: el valor del diagnóstico se alinea al código
         diag.requiere_revision_humana = conf.requiere_revision_humana
 
     decision: DecisionPolitica = aplicar_politica(
@@ -44,7 +56,6 @@ def enriquecer_hallazgo(
         requiere_revision_humana=conf.requiere_revision_humana,
     )
 
-    detalle = dict(hallazgo.detalle)
     detalle["prioridad"] = prio.to_dict()
     detalle["confianza"] = conf.to_dict()
     detalle["politica"] = decision.to_dict()
@@ -83,6 +94,9 @@ def resumen_enriquecido(hallazgos: list[Hallazgo]) -> list[dict[str, Any]]:
                 "confianza": (h.detalle.get("confianza") or {}).get("confianza"),
                 "acciones": (h.detalle.get("politica") or {}).get("acciones"),
                 "categoria_causa": (h.detalle.get("diagnostico") or {}).get("categoria_causa"),
+                "incidentes": len(
+                    (h.detalle.get("contexto_precargado") or {}).get("incidentes_similares") or []
+                ),
             }
         )
     return out

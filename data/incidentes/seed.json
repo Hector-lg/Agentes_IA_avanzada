@@ -1,0 +1,56 @@
+[
+  {
+    "incidente_id": "INC-001",
+    "regla_id": "R-14",
+    "descripcion": "NCL no cuadraba con GCL menos recuperación en corte 202508",
+    "categoria_causa": "regla_contable",
+    "causa": "Job de reconciliación omitió recuperaciones parciales",
+    "solucion": "Reprocesar el job de recovery y revalidar R-14",
+    "dimensiones": ["NCLAMTS", "GCLAMTS", "RECOVERYAMTS"]
+  },
+  {
+    "incidente_id": "INC-002",
+    "regla_id": "C-01",
+    "descripcion": "Reexpresión de ENRAMTS en cosechas 202406-202410",
+    "categoria_causa": "reexpresion",
+    "causa": "Corrección contable retroactiva en el data warehouse",
+    "solucion": "Documentar reexpresión y comparar contra corte anterior derivado",
+    "dimensiones": ["ENRAMTS", "VINTAGE"]
+  },
+  {
+    "incidente_id": "INC-003",
+    "regla_id": "K-01",
+    "descripcion": "Cohorte DARIA 1.6 fuera de intervalo NCL en MOB 6-9",
+    "categoria_causa": "deterioro_riesgo",
+    "causa": "Segmento LE Thin con mayor morosidad de la esperada",
+    "solucion": "Revisar drivers SCORE_ORD y CHANNEL; escalar a líder de riesgo",
+    "dimensiones": ["STRATEGY", "STRATEGY_SEGMENT", "NCLAMTS"]
+  },
+  {
+    "incidente_id": "INC-004",
+    "regla_id": "R-08",
+    "descripcion": "DARIA etiquetada en vintage de Recalibration",
+    "categoria_causa": "cambio_estrategia",
+    "causa": "Error de etiquetado en originación",
+    "solucion": "Corregir STRATEGY según rango de VINTAGE",
+    "dimensiones": ["STRATEGY", "VINTAGE"]
+  },
+  {
+    "incidente_id": "INC-005",
+    "regla_id": "R-05",
+    "descripcion": "Producto nuevo fuera de catálogo",
+    "categoria_causa": "catalogo_nuevo",
+    "causa": "Lanzamiento de producto no reflejado en diccionario",
+    "solucion": "Actualizar catálogo PRODUCT aprobado y revalidar",
+    "dimensiones": ["PRODUCT"]
+  },
+  {
+    "incidente_id": "INC-006",
+    "regla_id": "R-17",
+    "descripcion": "Cosecha 202505 faltante en el cubo",
+    "categoria_causa": "carga_incompleta",
+    "causa": "Filtro incorrecto en el extracto mensual",
+    "solucion": "Regenerar CSV incluyendo todas las cosechas 202401-202609",
+    "dimensiones": ["VINTAGE"]
+  }
+]

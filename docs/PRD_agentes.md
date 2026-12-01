@@ -6,7 +6,7 @@
 | **Profesor** |  |
 | **Materia** | Inteligencia artificial avanzada para la ciencia de datos (TC3009C.621) |
 | **Fecha de entrega** | 13/11/2026 |
-| **Versión** | 1.3 (01/12/2026): estado del POC E4/E6 y plataforma común alineado con la implementación vigente |
+| **Versión** | 1.3 (01/12/2026): estado de la implementación local E4/E6 y plataforma común alineado con la implementación vigente |
 | **Documento técnico** | [`Manual_Tecnico_Plataforma_BaseCards.md`](Manual_Tecnico_Plataforma_BaseCards.md) detalla cómo se construye lo que este PRD pide |
 
 **Cómo leer las siglas.** La primera vez que aparece una abreviación se escribe su significado; las siguientes usan la forma corta. El glosario de la sección 14 conserva las definiciones y la tabla siguiente reúne las más frecuentes:
@@ -14,7 +14,7 @@
 | Sigla o abreviación | Significado |
 |---|---|
 | IA | Inteligencia artificial. |
-| POC | *Proof of concept*, prueba de concepto; implementación ejecutable que demuestra el flujo. |
+| Implementación local | Implementación ejecutable actual del proyecto; las capacidades no conectadas quedan como capacidades objetivo. |
 | E0–E7 | Etapas del pipeline: plataforma, ingesta, modelo, diagnóstico, tickets, copiloto, archivos y revisión. |
 | LLM | *Large language model*, modelo de lenguaje grande. |
 | API | *Application programming interface*, interfaz de programación de aplicaciones. |
@@ -70,7 +70,7 @@ flowchart LR
 
 Cada corte del cubo pasa por validación determinista (E1), scoring del MPDC (E2), diagnóstico de desviaciones (E3) y tickets (E4). El Copiloto (E5) y el generador de archivos (E6) trabajan bajo demanda, y todo termina en revisión humana y auditoría (E7) (sección 4).
 
-**Estado de implementación del POC (prueba de concepto, 01/12/2026).** Esta tabla distingue la capacidad objetivo de lo que ya está operativo en el repositorio:
+**Estado de la implementación local (01/12/2026).** Esta tabla distingue la capacidad objetivo de lo que ya está operativo en el repositorio:
 
 | Capacidad | Estado comprobado |
 |---|---|
@@ -134,9 +134,9 @@ El sistema es un pipeline de ocho etapas con orden fijo. Cada vez que llega un c
 | E1 | Ingesta y validación determinista | Agente de Soporte, nodos de código sin LLM | CSV del corte | Parquet del corte; hallazgos de reglas R-, P-, N-, C-; dictamen preliminar. Tablas `cortes` y `hallazgos` en Postgres | E2 si no hay fallas críticas de esquema; si las hay, E4 con dictamen «no apto» |
 | E2 | Modelo de ML: entrenamiento y scoring | Código del Integrante 1 | Parquet del corte y cortes anteriores aptos | Modelos en MLflow; tabla `predicciones_cohorte`; Parquet de predicciones; API; evento `predicciones_listas` | E3, E5, E6, dashboards |
 | E3 | Detección de desviaciones y diagnóstico | Agente de Soporte: código + subagente LLM `diagnosticar` | Hallazgos de E1 + predicciones de E2 | Hallazgos K-01; diagnóstico JSON por hallazgo; prioridad y confianza calculadas en código | E4 |
-| E4 | Tickets y escalamiento | Agente de Soporte + conector de tickets (código) | Hallazgos diagnosticados | En el POC, tickets en bandeja SQLite local, feedback, cierre y dictamen; la réplica externa, las notificaciones y la bandeja Postgres son capacidades objetivo | E7 |
+| E4 | Tickets y escalamiento | Agente de Soporte + conector de tickets (código) | Hallazgos diagnosticados | En la implementación local, tickets en bandeja SQLite local, feedback, cierre y dictamen; la réplica externa, las notificaciones y la bandeja Postgres son capacidades objetivo | E7 |
 | E5 | Consulta y análisis | Copiloto de análisis (LLM + herramientas de lectura) | Pregunta del analista | JSON de análisis + borrador de memo | E6 si se pide el memo como archivo; si no, E7 |
-| E6 | Generación de archivos | Agente Creador de Presentaciones y Documentos (LLM + código) | En el POC, skill y parámetros de corte/cohorte/MOB; objetivo: paquete curado | En el POC, borrador PPTX, PDF, miniaturas, deck de ejemplo y reporte de verificación; upload y multiformato quedan como objetivo | E7 |
+| E6 | Generación de archivos | Agente Creador de Presentaciones y Documentos (LLM + código) | En la implementación local, skill y parámetros de corte/cohorte/MOB; objetivo: paquete curado | En la implementación local, borrador PPTX, PDF, miniaturas, deck de ejemplo y reporte de verificación; upload y multiformato quedan como objetivo | E7 |
 | E7 | Revisión humana, publicación y auditoría | Analista y líder de riesgo (humanos); código de la plataforma | Borradores y acciones que esperan aprobación | Aprobación o rechazo; versión publicada; registro inmutable | Fin |
 
 El LLM interviene solo en E3, E5 y E6, y en la clasificación de mensajes de texto libre del supervisor (E0). Las cifras, prioridades, permisos y decisiones de flujo salen siempre de código (sección 7.1).
@@ -434,7 +434,7 @@ Todos los agentes siguen el mismo patrón: razonan, usan herramientas, reúnen e
 
 *Etapa del pipeline: E1 — Validación, E3 — Diagnóstico, E4 — Tickets*
 
-**Implementación del POC.** E4 calcula hallazgos K-01 bajo demanda y los guarda en una bandeja SQLite local con feedback, cierre y dictamen. La bandeja Postgres con RLS, las vistas por propietario/área/rol, las notificaciones y la réplica MCP/REST son el diseño objetivo, no la implementación actual.
+**Implementación de la plataforma local.** E4 calcula hallazgos K-01 bajo demanda y los guarda en una bandeja SQLite local con feedback, cierre y dictamen. La bandeja Postgres con RLS, las vistas por propietario/área/rol, las notificaciones y la réplica MCP/REST son el diseño objetivo, no la implementación actual.
 
 - **Disparador:** carga de un corte, botón «revalidar» del portal o programación mensual.
 - **Entradas:** CSV del corte (E1); predicciones del MPDC (E2); diccionario, reglas e incidentes previos (memoria documental y organizacional, sección 8.4).
@@ -472,7 +472,7 @@ El Copiloto es un grafo de tres nodos en orden fijo: **Triage → Análisis → 
 
 *Etapa del pipeline: E6 — Generación de archivos*
 
-**Implementación del POC.** El flujo HTTP actual recibe una skill y parámetros de corte, cohorte y MOB; el servicio resuelve el archivo de datos desde la configuración del workspace. Expone PPTX, PDF, miniaturas y deck de ejemplo, con aprobación separada para skill y publicación. La carga de paquetes y los ensambladores DOCX/XLSX/ODT/ODS quedan en el alcance objetivo hasta que exista su ruta de integración.
+**Implementación de la plataforma local.** El flujo HTTP actual recibe una skill y parámetros de corte, cohorte y MOB; el servicio resuelve el archivo de datos desde la configuración del workspace. Expone PPTX, PDF, miniaturas y deck de ejemplo, con aprobación separada para skill y publicación. La carga de paquetes y los ensambladores DOCX/XLSX/ODT/ODS quedan en el alcance objetivo hasta que exista su ruta de integración.
 
 - **Disparador:** solicitud del analista con un paquete de datos curados y una skill.
 - **Entradas:** paquete curado (`.xlsx`, `.csv` o `.parquet`) y, si la skill lo pide, predicciones del MPDC.
@@ -571,7 +571,7 @@ Se descartó Claude Agent SDK porque depende de modelos Claude.
 - **Identidad y roles:** Keycloak con usuarios locales en el Tec; en el banco, Keycloak se federa al directorio corporativo (S-19). Roles: `analista`, `dueno_datos`, `lider_riesgo`, `admin`, `auditor` y cuentas de servicio por agente.
 - **Aislamiento por usuario:** carpetas `entrada/{user_id}`, `workspaces/{user_id}/{sesion}` y `artefactos/{user_id}`, con Row-Level Security en Postgres. Cada artefacto registra dueño, agente que lo creó, ejecución, skill y versión, hashes de entrada y salida, modelo LLM, estado y aprobador. La bitácora registra «agente X actuando en nombre de usuario Y».
 
-**Estado del POC.** El portal aplica RBAC para construir el menú. La autorización de E6 se valida en la API con JWT y `RunContext`; la página E4 local todavía no filtra la bandeja SQLite por propietario, área o rol. E5 Chat y E7 Auditoría no son páginas funcionales del menú actual.
+**Estado de la implementación local.** El portal aplica RBAC para construir el menú. La autorización de E6 se valida en la API con JWT y `RunContext`; la página E4 local todavía no filtra la bandeja SQLite por propietario, área o rol. E5 Chat y E7 Auditoría no son páginas funcionales del menú actual.
 
 ### 8.4 Memoria
 
@@ -589,7 +589,7 @@ El modelo no recuerda nada entre llamadas: en cada vuelta se le reenvía el cont
 
 ### 8.5 Tickets agnósticos
 
-**Estado del POC.** La página E4 usa `BandejaTickets` sobre SQLite local, configurable con `BANDEJA_TICKETS`. El diseño Postgres/RLS, las vistas por propietario/rol/área, la bandeja de salida, los reintentos, las notificaciones y los conectores MCP/REST descritos abajo aún no están integrados.
+**Estado de la implementación local.** La página E4 usa `BandejaTickets` sobre SQLite local, configurable con `BANDEJA_TICKETS`. El diseño Postgres/RLS, las vistas por propietario/rol/área, la bandeja de salida, los reintentos, las notificaciones y los conectores MCP/REST descritos abajo aún no están integrados.
 
 *Etapa del pipeline: E4 — Tickets y escalamiento*
 
@@ -625,7 +625,7 @@ Todos los formatos pasan por la verificación de cifras. No se generan formatos 
 - **Auditoría:** `src/basecards/plataforma/auditoria.py` mantiene una cadena de solo inserción con hash SHA-256 en memoria o Postgres según la disponibilidad de `APP_DB_URL`. E6 conserva además `BitacoraJSONL` para el comentario completo y la idempotencia por `id`, y replica cada decisión nueva a la auditoría común. La exportación JSONL existe; el envío efectivo al SIEM queda pendiente.
 - **Observabilidad:** trazas de agentes en MLflow (cada vuelta con los tokens enviados y recibidos), métricas con OpenTelemetry y logs en JSON.
 
-**Aprobaciones del POC.** E6 usa `POST /presentaciones/{id}/decision`, con `aprobar`, `solicitar_cambios`, `rechazar` y vencimiento de la aprobación de skill. La cola común `POST /aprobaciones/{id}` solo admite `aprobar`/`rechazar` para grafos que usan `esperar_aprobacion`; no es el mecanismo de E6.
+**Aprobaciones de la implementación local.** E6 usa `POST /presentaciones/{id}/decision`, con `aprobar`, `solicitar_cambios`, `rechazar` y vencimiento de la aprobación de skill. La cola común `POST /aprobaciones/{id}` solo admite `aprobar`/`rechazar` para grafos que usan `esperar_aprobacion`; no es el mecanismo de E6.
 
 ---
 
@@ -1004,14 +1004,14 @@ Estos elementos quedan fuera de las 2 semanas y forman la siguiente etapa del si
 | Término | Definición |
 |---|---|
 | IA | Inteligencia artificial. |
-| POC | *Proof of concept*, prueba de concepto; implementación ejecutable del flujo actual. |
+| Implementación local | Implementación ejecutable actual del proyecto; las capacidades no conectadas quedan como capacidades objetivo. |
 | API | *Application programming interface*, interfaz de programación de aplicaciones. |
 | E0–E7 | Etapas del pipeline descritas en la sección 4. |
 | Agent Skills | Estándar abierto para empaquetar skills de agentes (agentskills.io) |
 | Agente | Programa que usa un LLM para razonar, llamar herramientas y encadenar pasos |
 | Alucinación | Respuesta del LLM no respaldada por los datos |
 | Antirrepetición | Guardrail que bloquea una llamada a herramienta idéntica a una anterior y se lo informa al modelo |
-| Bandeja de tickets | SQLite local en el POC; Postgres con RLS es el diseño objetivo |
+| Bandeja de tickets | SQLite local en la implementación local; Postgres con RLS es el diseño objetivo |
 | Checkpoint | Estado guardado de un grafo para continuar o auditar |
 | Conector | Componente que replica tickets en una herramienta externa |
 | Confianza | Puntaje de 0 a 1 que calcula el código para cada diagnóstico (sección 6.7) |

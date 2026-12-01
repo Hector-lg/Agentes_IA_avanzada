@@ -6,7 +6,7 @@
   "fecha_aprobacion": "2026-11-30",
   "diccionario": "base_cards@2026-11",
   "hash_template": "sha256:9570c79dd1c30ef74b499bb03e7dbf8719dad051f7e9a1588f724c7e912abded",
-  "hash_contenido": "sha256:49c5e40b93dcb3313f7844920e0457b26e926eddfd276f6748a8a298533646da",
+  "hash_contenido": "sha256:173cb5904500b0d0e225246380e1391e4d5e4c9b6992e22dd38451e9cbed2def",
   "salidas": [
     "pptx",
     "pdf"

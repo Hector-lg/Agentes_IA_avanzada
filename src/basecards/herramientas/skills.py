@@ -547,7 +547,11 @@ def _cargar_yaml(ruta: Path, modelo: type[BaseModel], codigo: str) -> Any:
 
 
 def skill_hash_contenido(ruta: Path) -> str:
-    """sha256 estable sobre los archivos de texto de la skill."""
+    """sha256 estable sobre los archivos de texto de la skill.
+
+    Los finales de línea se normalizan: git los cambia según el sistema y el mismo
+    contenido debe dar el mismo hash en Windows y en Linux.
+    """
     digest = hashlib.sha256()
     for nombre in ARCHIVOS_INTEGRIDAD:
         archivo = Path(ruta) / nombre
@@ -555,7 +559,7 @@ def skill_hash_contenido(ruta: Path) -> str:
             continue
         digest.update(nombre.encode("utf-8"))
         digest.update(b"\x00")
-        digest.update(archivo.read_bytes())
+        digest.update(archivo.read_bytes().replace(b"\r\n", b"\n"))
         digest.update(b"\x00")
     return f"sha256:{digest.hexdigest()}"
 

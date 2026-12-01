@@ -96,8 +96,14 @@ class ResultadoVerificacion:
 
 # Rótulos con dígitos que describen estructura, no cifras calculadas.
 _PATRONES_ESTRUCTURALES = (
-    re.compile(r"\bMOB\s*\d+\b", re.IGNORECASE),
-    re.compile(r"\b20\d{2}(?:0[1-9]|1[0-2])\b"),
+    re.compile(r"\bMOB\s*\d+(?:\s*(?:,|y|a|e|-|–)\s*(?:MOB\s*)?\d+(?![\d.,]?\d|\s*%))*", re.IGNORECASE),
+    re.compile(r"\b(?:30|60|90)\s+d[ií]as\b", re.IGNORECASE),
+    re.compile(r"\b20\d{2}-?(?:0[1-9]|1[0-2])\b"),
+    re.compile(
+        r"\b(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|"
+        r"noviembre|diciembre)(?:-|\s+(?:de\s+)?)20\d{2}\b",
+        re.IGNORECASE,
+    ),
     re.compile(r"\bOver\s?(?:30|60|90)\b", re.IGNORECASE),
     re.compile(r"\b(?:30|60|90)\+(?!\d)"),
     re.compile(r"\bq(?:05|50|95)\b"),
@@ -299,11 +305,12 @@ def _extraer_cifras_texto_plano(
 
 def _sin_etiquetas(texto: str, etiquetas: tuple[str, ...]) -> str:
     """Quita nombres fijos y rótulos estructurales antes de extraer cifras."""
+    # Primero los rótulos: una columna "MOB" no debe dejar suelto el 12 de "MOB 12".
+    for patron in _PATRONES_ESTRUCTURALES:
+        texto = patron.sub(" ", texto)
     for etiqueta in sorted(etiquetas, key=len, reverse=True):
         if any(caracter.isalpha() for caracter in etiqueta):
             texto = texto.replace(etiqueta, " ")
-    for patron in _PATRONES_ESTRUCTURALES:
-        texto = patron.sub(" ", texto)
     return texto
 
 

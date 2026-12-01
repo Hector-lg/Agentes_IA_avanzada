@@ -230,3 +230,11 @@ def test_borrador_ajeno_no_es_visible(tmp_path: Path) -> None:
 
     datos = skills_leer("seguimiento-cosechas", raiz=base, user_id="otro")
     assert datos["origen"] == "borradores"
+
+
+def test_el_hash_no_cambia_con_los_finales_de_linea(tmp_path: Path) -> None:
+    lf, crlf = tmp_path / "lf", tmp_path / "crlf"
+    for carpeta, fin in ((lf, b"\n"), (crlf, b"\r\n")):
+        carpeta.mkdir()
+        (carpeta / "SKILL.md").write_bytes(b"uno" + fin + b"dos" + fin)
+    assert skill_hash_contenido(lf) == skill_hash_contenido(crlf)

@@ -3,13 +3,51 @@
 | Campo | Valor |
 |---|---|
 | Documento | Manual técnico de arquitectura, instalación y operación |
-| Versión | 0.3 (17-nov-2026). Alineada con el PRD v1.1: IDs de reglas y requisitos del PRD, guardrails en código, contexto verificado y supuestos en lugar de pendientes |
+| Versión | 0.4 (01-dic-2026). Alineada con el PRD v1.3; incorpora el estado comprobado de E4 Tickets, E6 y la plataforma común |
 | Fecha | 17-nov-2026 (versiones de software verificadas el 13-nov-2026) |
 | Autores | Héctor Lugo Gabino, Efren Chávez Camacho, Diego Vergara Hernández y Santino Matías Im |
 | Estado | Versión de trabajo. Lo que depende de Banamex o del Tec está como supuesto (sección 15 del PRD) y cada supuesto indica qué configuración lo cambia |
 | Fuentes | `PRD_agentes.md` (fuente de verdad para IDs), `POC_diseñoAgente`, `Glosario`, `Base Cards para TEC - Diccionario de Variables.csv` |
 
-**Convenciones.** "DEBE" = obligatorio; "NO DEBE" = prohibido; "PUEDE" = opcional. Las versiones de librerías, imágenes y modelos se verificaron en PyPI, GitHub, Docker Hub y ollama.com el 13-nov-2026. Toda cifra de desempeño sin medición propia se marca como **estimación**. Los IDs de reglas (R-, P-, N-, C-, K-), requisitos (RN-, RA-, RC-, RB-, RP-, RNF-), supuestos (S-) y riesgos (RG-) son los del PRD v1.1; si este manual y el PRD difieren, manda el PRD.
+**Convenciones.** "DEBE" = obligatorio; "NO DEBE" = prohibido; "PUEDE" = opcional. Las versiones de librerías, imágenes y modelos se verificaron en PyPI, GitHub, Docker Hub y ollama.com el 13-nov-2026. Toda cifra de desempeño sin medición propia se marca como **estimación**. Los IDs de reglas (R-, P-, N-, C-, K-), requisitos (RN-, RA-, RC-, RB-, RP-, RNF-), supuestos (S-) y riesgos (RG-) son los del PRD v1.3; si este manual y el PRD difieren, manda el PRD.
+
+**Glosario de siglas y convenciones.** La primera aparición de una sigla se escribe con su significado; las siguientes usan la forma corta. La tabla resume las abreviaciones que aparecen en este manual:
+
+| Sigla | Significado y uso |
+|---|---|
+| IA | Inteligencia artificial. |
+| POC | *Proof of concept*, prueba de concepto; implementación ejecutable del MVP que demuestra el flujo. |
+| E0–E7 | Etapas numeradas del pipeline: plataforma, ingesta, modelo, diagnóstico, tickets, copiloto, archivos y revisión. |
+| LLM | *Large language model*, modelo de lenguaje grande. |
+| API | *Application programming interface*, interfaz de programación de aplicaciones. |
+| JWT | *JSON Web Token*, credencial firmada de identidad. |
+| OIDC | *OpenID Connect*, protocolo de autenticación sobre OAuth 2.0. |
+| JWKS | *JSON Web Key Set*, conjunto de claves públicas para validar tokens. |
+| RBAC | *Role-based access control*, control de acceso basado en roles. |
+| RLS | *Row-level security*, control de acceso por fila en PostgreSQL. |
+| MPDC | Modelo de Pronóstico de Desempeño por Cohorte. |
+| MOB | *Month on Book*, meses desde la apertura de la cuenta. |
+| DSL | *Domain-specific language*, lenguaje de dominio específico; aquí, el lenguaje cerrado de `metrics.yaml`. |
+| CQR | Regresión cuantílica conformalizada, calibración de los intervalos del MPDC. |
+| SHAP | *SHapley Additive exPlanations*, método para atribuir la contribución de cada variable a una predicción. |
+| KPI | *Key performance indicator*, indicador clave de desempeño. |
+| RN/RA/RC/RB/RP/RNF | Prefijos de requisitos del núcleo analítico, soporte, copiloto, documentos, plataforma y requisitos no funcionales. |
+| CSV | *Comma-separated values*, valores separados por comas. |
+| JSON/YAML | Formatos de texto estructurado: *JavaScript Object Notation* y *YAML Ain't Markup Language*. |
+| SQL | *Structured Query Language*, lenguaje estructurado de consultas. |
+| MCP | *Model Context Protocol*, protocolo para conectar agentes con herramientas. |
+| REST | *Representational state transfer*, estilo de interfaces HTTP orientadas a recursos. |
+| SSE | *Server-sent events*, eventos enviados por el servidor al navegador. |
+| RAG | *Retrieval-augmented generation*, generación aumentada con recuperación de documentos. |
+| GPU/CPU/RAM/VRAM | Procesador gráfico, procesador central, memoria principal y memoria de la GPU. |
+| SIEM | *Security information and event management*, sistema centralizado de eventos de seguridad. |
+| SSH | *Secure Shell*, protocolo de acceso remoto cifrado. |
+| TLS | *Transport layer security*, cifrado de comunicaciones en tránsito. |
+| SHA-256 | Función hash criptográfica de 256 bits. |
+| PDF/PPTX/DOCX/XLSX | Formatos de documento, presentación, procesador de texto y hoja de cálculo. |
+
+**Estado de implementación al 01-dic-2026.** Este manual conserva el diseño objetivo, pero marca las diferencias del POC (prueba de concepto). E4 usa SQLite local y todavía no tiene persistencia en PostgreSQL, RLS (control de acceso por fila) ni conectores; E6 expone su ruta propia de presentación y usa `PostgresSaver` solo de forma opcional, con fallback a `InMemorySaver`; la auditoría común ya existe y E6 la replica desde `BitacoraJSONL`; la cola genérica de aprobaciones permanece separada de E6. Las rutas `/v1`, jobs, SSE, upload de paquetes y multiformato HTTP se documentan como evolución, no como contratos activos.
+
 
 **Cómo leer este documento (mapa de lo solicitado).**
 
@@ -38,17 +76,17 @@ Equipo de desarrollo, área de Infraestructura/Seguridad de Banamex, Riesgo de M
 ## 2. Qué hace el sistema (especificación funcional)
 
 ### 2.1 En una frase
-Cada vez que llega un corte mensual del cubo Base Cards, el sistema lo valida, compara el riesgo observado contra una curva esperada que predice un modelo de ML, abre tickets explicados cuando algo no cuadra y, a petición del analista, genera presentaciones ejecutivas cuyas cifras se verifican contra el input. El humano aprueba todo lo irreversible.
+Cada vez que llega un corte mensual del cubo Base Cards, el sistema lo valida, compara el riesgo observado contra una curva esperada que predice un modelo de aprendizaje automático (ML, *machine learning*), abre tickets explicados cuando algo no cuadra y, a petición del analista, genera presentaciones ejecutivas cuyas cifras se verifican contra el input. El humano aprueba todo lo irreversible.
 
 ### 2.2 Capacidades y entregables
 
 | Capacidad | Entrada | Salida concreta | Responsable |
 |---|---|---|---|
-| Núcleo de analítica | Cortes del cubo (Parquet) | Modelos registrados en MLflow; `POST /score-cohorte`; dashboard con curvas de vintage, mapa riesgo×rentabilidad, ranking de estrategias, salud del cubo | Integrante 1 |
-| Agente de Soporte de Datos | Evento "corte cargado" o petición manual | Dictamen del corte (apto / no apto), lista de hallazgos, tickets con evidencia, causa probable, solución y confianza; notificaciones según la tabla de decisión | Integrante 2 |
-| Agente Creador de Presentaciones | Paquete curado (CSV/Parquet/XLSX) + skill elegida | `.pptx` con branding y, según la skill, `.docx`, `.xlsx`, `.pdf` u otro formato estándar (sección 4.10.3); reporte de verificación de cifras; propuesta de skill nueva cuando aparecen campos nuevos | Integrante 3 |
+| Núcleo de analítica | Cortes del cubo (Parquet) | Modelos registrados en MLflow; `POST /score-cohorte` en la interfaz de programación de aplicaciones (API); dashboard con curvas de vintage, mapa riesgo×rentabilidad, ranking de estrategias, salud del cubo | Integrante 1 |
+| Agente de Soporte de Datos | Evento "corte cargado" o petición manual | En el POC: dictamen K-01 bajo demanda, bandeja SQLite, feedback, cierre y dictamen; el diseño objetivo añade Postgres, RLS, notificaciones y conectores | Integrante 2 |
+| Agente Creador de Presentaciones | Skill y parámetros de corte/cohorte/MOB en el POC; objetivo: paquete curado (CSV/Parquet/XLSX) | En el POC: `.pptx`, `.pdf`, miniaturas y deck de ejemplo; el diseño objetivo añade upload y otros formatos | Integrante 3 |
 | Copiloto de análisis | Pregunta en lenguaje natural o cohorte | JSON del POC (nivel de riesgo, evidencia, drivers, acción sugerida, borrador de memo) y, si se pide, el memo en `.docx` o `.pdf` | Integrante 4 |
-| Plataforma común | Todo lo anterior | Orquestación, LLM local, identidad, auditoría, memoria, sandbox, conectores de tickets, observabilidad, despliegue | Integrante 4 |
+| Plataforma común | Todo lo anterior | Orquestación, modelo de lenguaje grande (LLM), identidad, auditoría, memoria, sandbox, conectores de tickets, observabilidad, despliegue | Integrante 4 |
 
 ### 2.3 Los agentes
 
@@ -286,14 +324,15 @@ En el MVP se omite el proxy TLS porque todo corre en `localhost` de una sola má
 
 | Canal | Uso | Mecanismo |
 |---|---|---|
-| Chat en el portal | Preguntas al Copiloto, pedir presentaciones, preguntar por un ticket | `POST /v1/chat` con respuesta en streaming (Server-Sent Events). Muestra la traza: herramientas llamadas y evidencia |
-| Formularios del portal | Cargar corte, elegir skill y subir paquete, aprobar / rechazar | `POST /v1/cortes`, `POST /v1/presentaciones`, `POST /v1/aprobaciones/{id}` |
-| Eventos del sistema | Corte nuevo en `data/cortes/` | Vigilante de carpeta o llamada de la CLI que encola el job `validar_corte` |
-| Tickets | Comentarios del agente y feedback "útil / no útil" | Bandeja "Mis tickets" en el portal; si hay conector configurado, el ticket se replica en la herramienta del banco (sección 3.10) |
-| API para otros sistemas | Integraciones | REST con token de cuenta de servicio |
-| Notificaciones | Escalamientos críticos (< 5 min) | Correo (Mailpit en MVP), webhook a Teams en producción (S-10) |
+| Chat en el portal | Preguntas al Copiloto | `POST /copiloto/preguntar`; no hay SSE implementado en el POC |
+| Formularios E6 | Elegir skill, corte, cohorte, MOB, redacción y decidir | `GET/POST /presentaciones`, `GET /presentaciones/{id}`, `/archivo`, `/miniaturas/{n}` y `POST /presentaciones/{id}/decision` |
+| Aprobaciones genéricas | Pausas de grafos que usan `esperar_aprobacion` | `POST /aprobaciones/{id}`; solo `aprobar`/`rechazar`, separada de E6 |
+| Eventos del sistema | Integración futura de cortes y trabajos | No hay endpoint de carga, jobs ni SSE implementados en este POC |
+| Tickets | Hallazgos K-01, feedback, cierre y dictamen | Página E4 con `BandejaTickets` sobre SQLite local configurable por `BANDEJA_TICKETS` |
+| API para otros sistemas | Integraciones | REST con JWT en las rutas existentes |
+| Notificaciones | Escalamientos críticos | Pendiente de integración operativa |
 
-**Modelo de ejecución.** Todo lo que tarda más de 2 segundos es un **trabajo asíncrono**: la API lo encola y devuelve `job_id`; el portal consulta `GET /v1/jobs/{id}` o escucha el stream. Cuando un grafo llega a una pausa de aprobación, el trabajo queda en estado `esperando_humano` y aparece en la bandeja "Aprobaciones" del usuario correspondiente.
+**Modelo de ejecución.** E6 corre el grafo en segundo plano dentro de `ServicioPresentaciones` y actualiza `trabajo.json` con etapa, avance, pausa y resultado. Las pausas E6 se resuelven por `/presentaciones/{id}/decision`; la cola común no captura automáticamente esas pausas. Carga de cortes, jobs genéricos y SSE quedan fuera del contrato actual.
 
 ### 3.6 Orquestación de agentes con LangGraph
 
@@ -354,6 +393,8 @@ flowchart TB
     J --> K[publicar + versionar + auditar]
 ```
 
+En el POC, este grafo se ejecuta desde `ServicioPresentaciones` con una skill aprobada y parámetros de corte/cohorte/MOB. La ruta HTTP devuelve PPTX/PDF, miniaturas y deck de ejemplo; la carga de paquetes y los formatos DOCX/XLSX/ODT/ODS requieren una integración posterior.
+
 **Grafo del Copiloto.** Tres nodos de orden fijo, más un cierre en código. No tiene supervisor interno porque el orden no cambia, y no tiene herramientas de escritura.
 
 ```mermaid
@@ -367,7 +408,7 @@ flowchart LR
     C --> E7[E7 Aprobación del analista]
 ```
 
-**Estado compartido.** Cada grafo usa un `TypedDict` con: `run_id`, `contexto` (usuario, roles, área, sesión; lo llena la API), `entrada`, `hallazgos` o `secciones`, `contexto_precargado`, `evidencia`, `mensajes`, `llamadas` (id, herramienta, argumentos y resultado resumido de cada llamada real a una herramienta), `pasos_usados`, `tokens_leidos`, `aprobaciones`. El checkpointer `PostgresSaver` guarda el estado con `thread_id = "{user_id}:{session_id}:{agente}"`.
+**Estado compartido.** Los grafos de plataforma usan un `TypedDict` con: `run_id`, `contexto` (usuario, roles, área, sesión; lo llena la API), `entrada`, `hallazgos` o `secciones`, `contexto_precargado`, `evidencia`, `mensajes`, `llamadas` (id, herramienta, argumentos y resultado resumido de cada llamada real a una herramienta), `pasos_usados`, `tokens_leidos` y `aprobaciones`. `PostgresSaver` es el checkpointer de producción cuando `AGENT_DB_URL` está disponible. E6 construye su `thread_id` como `{user_id}:{trabajo_id}:presentaciones`, conserva `trabajo.json` y cae a `InMemorySaver` en local o ante un error de conexión.
 
 ### 3.6.1 Esqueleto de un loop ReAct
 
@@ -447,6 +488,8 @@ Entre etapas viaja un resultado estructurado, no la conversación. Eso tiene un 
 **Supervisor.** Solo clasifica mensajes de texto libre, con salida estructurada (`tipo_de_tarea`). Los eventos del sistema (corte cargado, botón «revalidar») se enrutan por tipo en código, sin LLM. Un mensaje que el clasificador marca como fuera de alcance recibe una respuesta fija y no ejecuta ninguna herramienta.
 
 ### 3.7 Flujos de extremo a extremo
+
+Los diagramas siguientes describen el flujo objetivo de la plataforma. En el POC, E4 se ejecuta desde el portal con SQLite local y E6 usa las rutas `/presentaciones/*`; las rutas `/v1`, carga de cortes, jobs y SSE quedan para la integración posterior.
 
 **Carga y validación de un corte**
 
@@ -532,6 +575,8 @@ sequenceDiagram
 | ADR-11 | Ventana de contexto verificada y enviada en cada petición | Confiar en la ventana que declara el modelo o en la variable del servidor | Ollama asigna 4,096 tokens por omisión y descarta mensajes completos sin avisar; en un servidor compartido la variable de entorno no la controla el equipo |
 
 ### 3.10 Tickets agnósticos: bandeja por usuario y conectores
+
+**Estado del POC.** La implementación actual de E4 usa `src/basecards/soporte/tickets.py` y `BandejaTickets` sobre SQLite local. No existen todavía `TicketBackend`, Postgres/RLS, outbox, reintentos ni conectores MCP/REST en el árbol ejecutable. El diseño siguiente conserva el contrato objetivo para una fase posterior.
 
 **Problema.** La herramienta de tickets de Banamex (Jira, ServiceNow, Azure DevOps, GitLab u otra) es desconocida (S-11). El agente no debe depender de una en particular.
 
@@ -931,7 +976,7 @@ documento_miniaturas(
 
 | Tipo | Qué guarda | Dónde | Alcance | Retención |
 |---|---|---|---|---|
-| De trabajo (estado del grafo) | Mensajes, evidencia, pasos, aprobaciones pendientes | `PostgresSaver` de LangGraph (tablas `checkpoints*`) | Un hilo: `thread_id = "{user_id}:{session_id}:{agente}"` | 30 días; luego se archiva |
+| De trabajo (estado del grafo) | Mensajes, evidencia, pasos y aprobaciones pendientes | `PostgresSaver` de LangGraph cuando `AGENT_DB_URL` está configurado; E6 usa `InMemorySaver` como fallback y además `trabajo.json`/filesystem | Un hilo; E6 usa `{user_id}:{trabajo_id}:presentaciones` | 30 días para checkpoints persistidos; luego se archiva |
 | De usuario (largo plazo) | Preferencias: skills favoritas, nivel de detalle, filtros usados, formato de cifras | `PostgresStore` de LangGraph, namespace `("usuarios", user_id, "preferencias")` | Solo ese usuario | Hasta que el usuario la borre (botón "olvidar mis preferencias") |
 | Episódica organizacional | Incidentes: hallazgo, causa, solución, feedback | Tabla `incidentes` + embeddings en pgvector | Por área (RBAC) | Indefinida (es conocimiento del área) |
 | Semántica (RAG) | Diccionario, reglas, manual de marca, políticas, documentación de modelos | Tabla `documentos_chunks` en pgvector + índice BM25 | Por área; cada documento tiene etiqueta de acceso | Versionada |
@@ -1177,7 +1222,7 @@ skills/
 4. **Métricas y gráficas.** Propone entradas nuevas en `metrics.yaml` y `charts.yaml` usando solo el DSL permitido (sección 4.9.4).
 5. **Narrativa.** Redacta el `SKILL.md`: secciones, orden y qué mensaje lleva cada una.
 6. **Template.** Reutiliza la plantilla aprobada de la skill o, si no trae una, `config/branding/template_banamex.pptx`; solo puede cambiar el orden de layouts o duplicar uno existente. No crea branding nuevo.
-7. **Prueba.** Corre `skillctl validate` y `skillctl test` en el sandbox y genera un deck de ejemplo con el paquete actual.
+7. **Prueba.** En el POC, `skillctl validate` y `skillctl test` corren en un subproceso local; el uso del sandbox para estas dos operaciones queda como endurecimiento posterior. Se genera un deck de ejemplo con el paquete actual.
 8. **Aprobación.** El grafo se pausa (`interrupt`). El analista ve el diff y el deck de ejemplo; el `lider_riesgo` aprueba (S-09).
 9. **Versionado.** Al aprobar, el sistema mueve la skill a `aprobadas/`, sube la versión (SemVer: campos nuevos = menor; cambio de fórmula = mayor), escribe `metadata.json`, hace commit y etiqueta `skill/<nombre>@<versión>`. Revertir = volver a la etiqueta anterior (RB-08).
 

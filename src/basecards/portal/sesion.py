@@ -29,6 +29,7 @@ ACCESO: dict[str, frozenset[str]] = {
     "ingesta": ROLES_HUMANOS,
     "mpdc_vintage": TABLEROS,
     "mpdc_rentabilidad": TABLEROS,
+    "documentos": TABLEROS,
 }
 
 

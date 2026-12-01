@@ -64,6 +64,7 @@ Cada usuario ve solo las páginas de sus roles (tabla RBAC del Manual §3.4, en
 |---|---|---|---|
 | Inicio e Ingesta | sí | sí | — |
 | Tableros del MPDC | sí | — | — |
+| Documentos (E6) | sí | — | — |
 
 Un usuario sin ningún rol de la plataforma (por ejemplo, una cuenta de servicio) ve "Sin acceso".
 
@@ -83,7 +84,8 @@ Las páginas que todavía no existen aparecen atenuadas, con la marca "pronto".
 | E1 | Ingesta | Archivo, esquema y huellas del corte, y los hallazgos de la validación | `basecards.portal.resumen` |
 | E2 | Curvas de vintage | Curva observada contra la esperada y cohortes fuera de la banda | `basecards.modelo.consultas` |
 | E2 | Riesgo × rentabilidad | Mapa de estrategias, ranking y calidad del modelo | `basecards.modelo.consultas` |
-| E4–E7 | Tickets, Chat y copiloto, Documentos, Auditoría | Pronto | — |
+| E6 | Documentos | Generar una presentación con una skill, verificación, miniaturas, descarga y aprobación | API `/presentaciones` (`basecards.presentaciones.servicio`) |
+| E4, E5, E7 | Tickets, Chat y copiloto, Auditoría | Pronto | — |
 
 **Inicio.** Sigue el diseño del equipo, de arriba abajo:
 
@@ -103,6 +105,25 @@ Las páginas que todavía no existen aparecen atenuadas, con la marca "pronto".
 
 Con el corte real, K-01 tarda ~0.2 s y da 24 hallazgos (1 crítica, 2 alta y 21 media). Si el
 nombre del CSV dice "sintetica", el inicio lo marca con el chip **Datos sintéticos**.
+
+**Documentos (E6).** El analista elige una skill aprobada, el corte, la cohorte y el rango de MOB,
+y da clic en **Generar**. El agente de presentaciones corre en segundo plano: calcula las métricas
+con el DSL de la skill (DuckDB), arma las gráficas, redacta con marcadores, ensambla el .pptx y
+verifica cada cifra. Solo con 0 discrepancias llega a **Espera tu aprobación**: ahí se ven el
+reporte de verificación, las miniaturas (si hay sandbox) y el botón para descargar el borrador.
+**Aprobar** publica el archivo (y el PDF, si hay sandbox); **Pedir ajustes** y **Rechazar** lo
+dejan como borrador. Solo quien generó el archivo decide su publicación. Las skills nuevas las
+aprueba lider_riesgo (S-09), en la misma página.
+
+- Con login, la página llama a /presentaciones de la API con el token. En modo local
+  (PORTAL_SIN_LOGIN=1) corre el mismo servicio dentro del portal.
+- **Redacción.** "LLM local de la plataforma" usa OLLAMA_BASE_URL; "Texto de prueba (sin LLM)"
+  pone un texto fijo sin cifras para revisar el flujo sin Ollama. El deck queda marcado con el chip
+  **Texto de prueba**.
+- Los archivos quedan en rtefactos/presentaciones/{user_id}/{trabajo}/ (BASECARDS_ARTEFACTOS_DIR),
+  con el borrador, las gráficas, lo publicado y 	rabajo.json. No se versionan.
+- Las pausas viven en el checkpointer del proceso: si se reinicia la API (o el portal en modo
+  local), un trabajo pendiente ya no se puede aprobar y hay que generarlo otra vez.
 
 ## Diseño
 
@@ -129,4 +150,4 @@ Cada punto es un PR chico desde main y ocupa su lugar en la barra lateral:
 
 1. **E4 Tickets.** La bandeja "Mis tickets" del Agente de Soporte, con feedback útil / no útil.
 2. **E5 Chat y copiloto.** El chat con el Copiloto y la bandeja de aprobaciones.
-3. **E6 Documentos y E7 Auditoría.** Las presentaciones generadas, para descargarlas, y la bitácora.
+3. **E7 Auditoría.** La bitácora de decisiones y publicaciones.

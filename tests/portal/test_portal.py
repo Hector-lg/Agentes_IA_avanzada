@@ -69,6 +69,7 @@ NAV_TABLEROS = [
     "`E1` Ingesta",
     "`E2` Curvas de vintage",
     "`E2` Riesgo × rentabilidad",
+    "`E6` Documentos",
 ]
 
 

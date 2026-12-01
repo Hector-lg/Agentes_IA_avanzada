@@ -24,7 +24,7 @@ MENU = [
     ("E2", "mpdc_rentabilidad", "Riesgo × rentabilidad"),
     ("E4", None, "Tickets"),
     ("E5", None, "Chat y copiloto"),
-    ("E6", None, "Documentos"),
+    ("E6", "documentos", "Documentos"),
     ("E7", None, "Auditoría"),
 ]
 

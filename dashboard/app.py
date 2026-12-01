@@ -22,7 +22,7 @@ MENU = [
     ("E1", "ingesta", "Ingesta"),
     ("E2", "mpdc_vintage", "Curvas de vintage"),
     ("E2", "mpdc_rentabilidad", "Riesgo × rentabilidad"),
-    ("E4", None, "Tickets"),
+    ("E4", "tickets", "Tickets"),
     ("E5", None, "Chat y copiloto"),
     ("E6", "documentos", "Documentos"),
     ("E7", None, "Auditoría"),

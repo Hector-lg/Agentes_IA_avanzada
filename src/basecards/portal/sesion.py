@@ -29,6 +29,7 @@ ACCESO: dict[str, frozenset[str]] = {
     "ingesta": ROLES_HUMANOS,
     "mpdc_vintage": TABLEROS,
     "mpdc_rentabilidad": TABLEROS,
+    "tickets": TABLEROS,
     "documentos": TABLEROS,
 }
 
@@ -46,7 +47,7 @@ class Usuario:
     token: str = ""  # access token de Keycloak; vacío en modo local
 
     def puede(self, pagina: str) -> bool:
-        return bool(set(self.roles) & ACCESO[pagina])
+        return bool(set(self.roles) & ACCESO.get(pagina, frozenset()))
 
 
 USUARIO_LOCAL = Usuario(id="local", nombre="Modo local", roles=("analista",), area="local")

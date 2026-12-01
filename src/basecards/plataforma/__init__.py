@@ -32,6 +32,8 @@ from basecards.plataforma.memoria import (
     olvidar_preferencias,
 )
 from basecards.plataforma.policy import Decision, check
+from basecards.plataforma.rag import buscar, fusion_rrf, indexar
+from basecards.plataforma.semaforo import slot
 
 __all__ = [
     "Decision",
@@ -43,6 +45,7 @@ __all__ = [
     "RunContext",
     "Settings",
     "archivar_checkpoints",
+    "buscar",
     "check",
     "config_loop",
     "construir_loop_react",
@@ -55,13 +58,16 @@ __all__ = [
     "esperar_aprobacion",
     "estado_inicial",
     "exportar_jsonl",
+    "fusion_rrf",
     "herramienta_segura",
     "herramientas_de",
+    "indexar",
     "leer_tokens",
     "obtener_settings",
     "olvidar_preferencias",
     "reanudar",
     "registrar",
+    "slot",
     "thread_id",
     "verificar_cadena",
     "verificar_contexto",

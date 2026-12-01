@@ -74,9 +74,13 @@ async def _lifespan(aplicacion: FastAPI):
         aplicacion.state.mpdc = estado_desde_entorno()
     from basecards.plataforma.aprobacion import usar_postgres as usar_aprobaciones
     from basecards.plataforma.auditoria import usar_postgres as usar_auditoria
+    from basecards.plataforma.rag import usar_postgres as usar_rag
+    from basecards.plataforma.semaforo import obtener_semaforo
 
     usar_auditoria(settings.app_db_url)
     usar_aprobaciones(settings.app_db_url)
+    usar_rag(settings.app_db_url)
+    obtener_semaforo(settings)
     yield
 
 

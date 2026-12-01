@@ -12,6 +12,10 @@
 -- La tabla `aprobaciones_pendientes` (issue 13) también es de bc_admin.
 -- bc_app inserta, lee y actualiza el estado. bc_auditor solo lee.
 -- bc_agente no tiene privilegios. No es append-only.
+-- La tabla `documentos_chunks` (issue 14) es de bc_admin. bc_app inserta,
+-- lee, actualiza y borra para reindexar. bc_auditor solo lee. bc_agente
+-- no tiene privilegios: la búsqueda corre con APP_DB_URL. Un volumen ya
+-- inicializado no reejecuta este script.
 -- La base `keycloak` (issue 06). En un volumen ya inicializado este script
 -- no vuelve a correr: el one-shot keycloak-db-init la crea si falta.
 
@@ -92,6 +96,30 @@ CREATE TABLE IF NOT EXISTS aprobaciones_pendientes (
 REVOKE ALL ON TABLE aprobaciones_pendientes FROM PUBLIC, bc_agente;
 GRANT INSERT, SELECT, UPDATE ON TABLE aprobaciones_pendientes TO bc_app;
 GRANT SELECT ON TABLE aprobaciones_pendientes TO bc_auditor;
+
+-- Memoria documental (issue 14). vector(1024) = EMBED_DIM. HNSW con coseno.
+CREATE TABLE IF NOT EXISTS documentos_chunks (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    documento_id text NOT NULL,
+    version text NOT NULL,
+    fuente text NOT NULL,
+    area text NOT NULL,
+    texto text NOT NULL,
+    embedding vector(1024),
+    metadatos jsonb NOT NULL DEFAULT '{}'::jsonb,
+    creado_en timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS documentos_chunks_embedding_hnsw
+    ON documentos_chunks USING hnsw (embedding vector_cosine_ops);
+
+CREATE INDEX IF NOT EXISTS documentos_chunks_area
+    ON documentos_chunks (area);
+
+REVOKE ALL ON TABLE documentos_chunks FROM PUBLIC, bc_agente;
+GRANT INSERT, SELECT, UPDATE, DELETE ON TABLE documentos_chunks TO bc_app;
+GRANT USAGE, SELECT ON SEQUENCE documentos_chunks_id_seq TO bc_app;
+GRANT SELECT ON TABLE documentos_chunks TO bc_auditor;
 
 CREATE SCHEMA IF NOT EXISTS agente AUTHORIZATION bc_agente;
 

@@ -3,6 +3,7 @@
 `herramientas_copiloto(cubo, modelo)` arma la lista que recibe el nodo Análisis. Solo trae
 nombres del catálogo del Copiloto de la plataforma (`herramientas_de("copiloto")`), todos de
 lectura; si alguien registrara otra cosa, falla al armar la lista y no en plena corrida.
+`herramientas_docs()` existe aparte: el grafo sigue con las ocho de `HERRAMIENTAS_COPILOTO`.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from pathlib import Path
 from langchain_core.tools import BaseTool
 
 from basecards.copiloto.herramientas.cubo import BackendCubo, CuboDuckDB, herramientas_cubo
+from basecards.copiloto.herramientas.docs import herramientas_docs
 from basecards.copiloto.herramientas.modelo import (
     BackendModelo,
     ModeloFijo,
@@ -67,5 +69,6 @@ __all__ = [
     "ModeloFijo",
     "ModeloMPDC",
     "herramientas_copiloto",
+    "herramientas_docs",
     "solo_lectura",
 ]

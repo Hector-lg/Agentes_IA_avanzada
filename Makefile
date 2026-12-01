@@ -6,7 +6,7 @@
 
 COMPOSE := docker compose -f docker-compose.yml
 
-.PHONY: modelos up up-ligero up-ligero-host down logs init smoke demo verificar-auditoria
+.PHONY: modelos up up-ligero up-ligero-host down logs init smoke demo verificar-auditoria indexar-docs
 
 # docker compose --profile setup run --rm ollama-pull
 modelos:
@@ -33,11 +33,18 @@ logs:
 	$(COMPOSE) logs -f
 
 # docker compose -f docker-compose.yml up -d --wait keycloak
-# Alembic, RAG y entrenamiento llegan en los issues 07 y 15.
+# python -m basecards.plataforma.rag
+# Alembic y entrenamiento llegan en el issue 15. Si no hay tabla o no
+# responde el servidor de embeddings, indexar-docs avisa y sale 0.
 init:
 	$(COMPOSE) up -d --wait keycloak
 	@echo "init: realm basecards importado al arrancar keycloak."
-	@echo "init: Alembic, RAG y entrenamiento llegan en los issues 07 y 15."
+	python -m basecards.plataforma.rag
+	@echo "init: Alembic y entrenamiento llegan en el issue 15."
+
+# python -m basecards.plataforma.rag
+indexar-docs:
+	python -m basecards.plataforma.rag
 
 # Stub. La verificación del Manual sección 4.13.7 llega en el issue 15.
 smoke:

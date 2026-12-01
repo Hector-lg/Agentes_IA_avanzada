@@ -274,3 +274,10 @@ def test_aprobacion_sin_respuesta_vence(con_skill) -> None:
     assert final.estado == "rechazado"
     assert final.decisiones[-1]["decision"] == "vencida"
     assert final.decisiones[-1]["aprobador_id"] == "svc-agente-presentaciones"
+
+
+def test_el_trabajo_guarda_la_etapa_para_la_barra_de_progreso(servicio) -> None:
+    trabajo = servicio.obtener(ANA, _iniciar(servicio).id)
+
+    assert trabajo.paso == "Preparando la revisión"
+    assert 0.5 < trabajo.avance < 1

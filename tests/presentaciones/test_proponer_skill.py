@@ -1,0 +1,232 @@
+"""Propuesta de skills (RB-07, RB-08): novedades del paquete, borrador, validación y versión.
+
+Cada prueba trabaja sobre una copia del catálogo en un directorio temporal: nunca toca
+``skills/`` del repositorio.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from basecards.herramientas.paquete import paquete_validar
+from basecards.herramientas.skills import (
+    SkillError,
+    clasificar_cambio,
+    siguiente_version,
+    skill_mas_parecida,
+    skill_proponer_borrador,
+    skill_validar,
+    skills_listar,
+)
+
+RAIZ_REPO = Path(__file__).resolve().parents[2]
+NOMBRE = "seguimiento-cosechas"
+
+
+def huella(carpeta: Path) -> str:
+    """sha256 de todos los archivos de una carpeta, para probar que no cambió."""
+    digest = hashlib.sha256()
+    for archivo in sorted(
+        p for p in carpeta.rglob("*") if p.is_file() and "__pycache__" not in p.parts
+    ):
+        digest.update(archivo.relative_to(carpeta).as_posix().encode())
+        digest.update(archivo.read_bytes())
+    return digest.hexdigest()
+
+
+@pytest.fixture
+def catalogo(tmp_path: Path) -> Path:
+    raiz = tmp_path / "skills"
+    for nombre in (NOMBRE, "rentabilidad"):
+        shutil.copytree(
+            RAIZ_REPO / "skills" / "aprobadas" / nombre,
+            raiz / "aprobadas" / nombre,
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+    return raiz
+
+
+@pytest.fixture
+def paquete(tmp_path: Path) -> Path:
+    """Cubo mínimo con un producto nuevo y una columna de texto que la skill no conoce."""
+    filas = [
+        "VINTAGE,MOB,PRODUCT,SEGMENTO_DIGITAL,ACCOUNTS,ENRACCTS,ENRAMTS,OVER30ACCTS,NCLAMTS",
+        "202401,0,Oro,App,200,150,1000,0,0",
+        "202401,1,Tarjeta Nueva,Web,200,150,1000,15,20",
+    ]
+    archivo = tmp_path / "paquete.csv"
+    archivo.write_text("\n".join(filas) + "\n", encoding="utf-8")
+    return archivo
+
+
+def _version(carpeta: Path) -> str:
+    return json.loads((carpeta / "metadata.json").read_text(encoding="utf-8"))["version"]
+
+
+def test_paquete_validar_detecta_campos_y_categorias(catalogo, paquete) -> None:
+    resultado = paquete_validar(catalogo / "aprobadas" / NOMBRE, datos=paquete)
+
+    assert resultado.hay_novedades
+    assert resultado.columnas_nuevas["SEGMENTO_DIGITAL"] == {
+        "tipo": "catalogo",
+        "rol": "dimension",
+        "catalogo": "segmento_digital",
+        "valores": ["App", "Web"],
+    }
+    assert resultado.categorias_nuevas == {"PRODUCT": ["Tarjeta Nueva"]}
+    assert "STRATEGY" in resultado.columnas_faltantes
+
+
+def test_paquete_conocido_no_tiene_novedades(catalogo, tmp_path) -> None:
+    archivo = tmp_path / "conocido.csv"
+    archivo.write_text("VINTAGE,MOB,PRODUCT,ACCOUNTS\n202401,0,Oro,10\n", encoding="utf-8")
+
+    assert not paquete_validar(catalogo / "aprobadas" / NOMBRE, datos=archivo).hay_novedades
+
+
+def test_borrador_no_toca_aprobadas_y_valida(catalogo, paquete) -> None:
+    aprobada = catalogo / "aprobadas" / NOMBRE
+    antes = huella(catalogo / "aprobadas")
+    novedades = paquete_validar(aprobada, datos=paquete)
+
+    borrador = skill_proponer_borrador(
+        NOMBRE,
+        "ana",
+        motivo="El corte trae el segmento digital y un producto nuevo.",
+        columnas_nuevas=novedades.columnas_nuevas,
+        categorias_nuevas=novedades.categorias_nuevas,
+        raiz=catalogo,
+    )
+
+    assert huella(catalogo / "aprobadas") == antes
+    ruta = Path(borrador.ruta)
+    esperado = siguiente_version(_version(aprobada), "menor")
+    assert ruta == catalogo / "borradores" / "ana" / f"{NOMBRE}-{esperado}"
+    assert borrador.cambio == "menor"
+    assert borrador.validacion["valido"], borrador.validacion["errores"]
+    assert skill_validar(ruta, raiz=catalogo).valido
+
+    esquema = json.loads((ruta / "schema.json").read_text(encoding="utf-8"))
+    assert esquema["columnas"]["SEGMENTO_DIGITAL"]["catalogo"] == "segmento_digital"
+    assert esquema["catalogos"]["segmento_digital"] == ["App", "Web"]
+    assert "Tarjeta Nueva" in esquema["catalogos"]["product"]
+    metadata = json.loads((ruta / "metadata.json").read_text(encoding="utf-8"))
+    assert (metadata["version"], metadata["autor"], metadata["aprobador"]) == (
+        esperado,
+        "ana",
+        "pendiente",
+    )
+    assert f"## Cambios propuestos en {esperado}" in (ruta / "SKILL.md").read_text(encoding="utf-8")
+
+    diff = borrador.diff
+    assert diff["columnas_nuevas"] == ["SEGMENTO_DIGITAL"]
+    assert diff["categorias_nuevas"]["product"] == ["Tarjeta Nueva"]
+    assert set(diff["archivos"]) >= {"schema.json", "SKILL.md", "metadata.json"}
+    assert "metrics.yaml" not in diff["archivos"]
+
+
+def test_borrador_aparece_solo_para_su_autor(catalogo, paquete) -> None:
+    novedades = paquete_validar(catalogo / "aprobadas" / NOMBRE, datos=paquete)
+    skill_proponer_borrador(
+        NOMBRE,
+        "ana",
+        motivo="m",
+        categorias_nuevas=novedades.categorias_nuevas,
+        raiz=catalogo,
+    )
+
+    propios = skills_listar(catalogo, incluir_borradores=True, user_id="ana")
+    ajenos = skills_listar(catalogo, incluir_borradores=True, user_id="beto")
+    borradores = [s for s in propios if s.origen == "borradores"]
+    assert [(s.nombre, s.valido) for s in borradores] == [(NOMBRE, True)]
+    assert all(s.origen == "aprobadas" for s in ajenos)
+
+
+def test_metrica_nueva_es_menor_y_formula_cambiada_es_mayor(catalogo) -> None:
+    nueva = skill_proponer_borrador(
+        NOMBRE,
+        "ana",
+        motivo="Monto en Over30",
+        metricas_nuevas={
+            "monto_over30": {
+                "descripcion": "Saldo en Over30 entre saldo",
+                "numerador": {"sum": "OVER30AMTS"},
+                "denominador": {"sum": "ENRAMTS"},
+                "formato": "pct2",
+            }
+        },
+        raiz=catalogo,
+    )
+    assert nueva.cambio == "menor"
+    assert nueva.diff["metricas_nuevas"] == ["monto_over30"]
+    assert nueva.validacion["valido"], nueva.validacion["errores"]
+
+    cambiada = skill_proponer_borrador(
+        NOMBRE,
+        "beto",
+        motivo="Over30 por saldo",
+        metricas_nuevas={
+            "tasa_over30": {
+                "descripcion": "Saldo en Over30 entre saldo",
+                "numerador": {"sum": "OVER30AMTS"},
+                "denominador": {"sum": "ENRAMTS"},
+                "formato": "pct2",
+            }
+        },
+        raiz=catalogo,
+    )
+    assert cambiada.cambio == "mayor"
+    assert cambiada.diff["metricas_cambiadas"] == ["tasa_over30"]
+    assert cambiada.version == siguiente_version(nueva.version_base, "mayor")
+
+
+def test_borrador_repetido_o_sin_cambios_se_rechaza(catalogo) -> None:
+    cambios = {"categorias_nuevas": {"PRODUCT": ["Tarjeta Nueva"]}}
+    skill_proponer_borrador(NOMBRE, "ana", motivo="m", raiz=catalogo, **cambios)
+
+    with pytest.raises(SkillError) as repetido:
+        skill_proponer_borrador(NOMBRE, "ana", motivo="m", raiz=catalogo, **cambios)
+    assert repetido.value.codigo == "E-SKL-071"
+    with pytest.raises(SkillError) as vacio:
+        skill_proponer_borrador(NOMBRE, "ana", motivo="m", raiz=catalogo)
+    assert vacio.value.codigo == "E-SKL-070"
+    with pytest.raises(SkillError):
+        skill_proponer_borrador("../aprobadas", "ana", motivo="m", raiz=catalogo, **cambios)
+    sobrantes = [
+        p.name for p in (catalogo / "borradores" / "ana").iterdir() if p.name.startswith(".")
+    ]
+    assert sobrantes == []
+
+
+def test_carpeta_con_otra_version_no_valida(catalogo) -> None:
+    borrador = skill_proponer_borrador(
+        NOMBRE, "ana", motivo="m", categorias_nuevas={"PRODUCT": ["X"]}, raiz=catalogo
+    )
+    mal = Path(borrador.ruta).with_name(f"{NOMBRE}-9.9.9")
+    Path(borrador.ruta).rename(mal)
+
+    resultado = skill_validar(mal, raiz=catalogo)
+    assert not resultado.valido
+    assert any(h.codigo == "E-SKL-053" for h in resultado.errores)
+
+
+def test_semver_y_clasificacion() -> None:
+    assert siguiente_version("1.2.3", "mayor") == "2.0.0"
+    assert siguiente_version("1.2.3", "menor") == "1.3.0"
+    assert siguiente_version("1.2.3", "parche") == "1.2.4"
+    with pytest.raises(SkillError):
+        siguiente_version("1.2", "menor")
+    aprobada = RAIZ_REPO / "skills" / "aprobadas" / NOMBRE
+    assert clasificar_cambio(aprobada, aprobada) == "parche"
+
+
+def test_skill_mas_parecida(catalogo) -> None:
+    assert skill_mas_parecida({"VINTAGE", "MOB", "OVER30ACCTS"}, catalogo) in {
+        NOMBRE,
+        "rentabilidad",
+    }

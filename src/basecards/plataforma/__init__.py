@@ -10,6 +10,7 @@ código (PRD §8.1).
 
 from __future__ import annotations
 
+from basecards.plataforma.auditoria import exportar_jsonl, registrar, verificar_cadena
 from basecards.plataforma.config import Perfil, PerfilHardware, Settings, obtener_settings
 from basecards.plataforma.contexto import RunContext, thread_id
 from basecards.plataforma.contexto_prompt import ensamblar_contexto
@@ -50,11 +51,14 @@ __all__ = [
     "crear_store",
     "ensamblar_contexto",
     "estado_inicial",
+    "exportar_jsonl",
     "herramienta_segura",
     "herramientas_de",
     "leer_tokens",
     "obtener_settings",
     "olvidar_preferencias",
+    "registrar",
     "thread_id",
+    "verificar_cadena",
     "verificar_contexto",
 ]

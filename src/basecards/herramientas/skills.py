@@ -1669,13 +1669,25 @@ def skill_probar(ruta: Path, *, timeout_s: float = 300) -> ResultadoPrueba:
     pruebas = ruta / "tests"
     if not pruebas.is_dir():
         return ResultadoPrueba(codigo=4, salida=f"falta la carpeta {pruebas.name}/")
+    raiz = next(
+        (
+            carpeta
+            for carpeta in Path(__file__).resolve().parents
+            if (carpeta / "pyproject.toml").is_file()
+        ),
+        None,
+    )
+    comando = [sys.executable, "-m", "pytest", str(pruebas), "-q", "-p", "no:cacheprovider"]
+    if raiz is not None:
+        comando.extend(["-c", str(raiz / "pyproject.toml")])
     try:
         proceso = subprocess.run(
-            [sys.executable, "-m", "pytest", str(pruebas), "-q", "-p", "no:cacheprovider"],
+            comando,
             capture_output=True,
             text=True,
             timeout=timeout_s,
             check=False,
+            cwd=raiz,
         )
     except subprocess.TimeoutExpired:
         return ResultadoPrueba(codigo=124, salida=f"las pruebas excedieron {timeout_s:g} s")

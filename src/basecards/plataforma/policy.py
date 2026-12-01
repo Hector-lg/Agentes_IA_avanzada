@@ -2,8 +2,9 @@
 
 ``check`` mira rol, lista del agente, tabla de decisión, confianza y límites.
 Un rechazo es un ``Decision`` con el motivo: no es una excepción. Cada
-veredicto queda en un rastro en memoria; ``suscribir_bitacora`` es el gancho
-que la bitácora del issue 12 usará para persistirlo.
+veredicto queda en un rastro en memoria. ``suscribir_bitacora`` sigue siendo
+el gancho de oyentes. La bitácora append-only recibe el veredicto desde
+``_anotar``, salvo cuando ``herramienta_segura`` ya va a registrar la llamada.
 
 La tabla de tickets vive en código. ``registrar_regla`` deja que Integrante 2
 la extienda: si la regla devuelve ``None``, sigue la tabla de este módulo.
@@ -471,6 +472,9 @@ def _anotar(
         oyentes = list(_oyentes)
     for oyente in oyentes:
         oyente(evento)
+    from basecards.plataforma.auditoria import anotar_decision
+
+    anotar_decision(evento, argumentos)
 
 
 def _resumir(argumentos: dict[str, Any]) -> dict[str, Any]:

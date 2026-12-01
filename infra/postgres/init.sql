@@ -5,7 +5,10 @@
 -- El esquema `agente` (issue 07) es de bc_agente. setup() crea ahí
 -- checkpoints, checkpoint_blobs, checkpoint_writes, checkpoint_migrations,
 -- store y store_migrations. bc_agente no recibe CREATE en public.
--- Un volumen ya inicializado no reejecuta este script.
+-- La tabla `auditoria` (issue 12) es de bc_admin. bc_app inserta y lee,
+-- bc_auditor solo lee, bc_agente no tiene privilegios. Un trigger rechaza
+-- UPDATE y DELETE. Un volumen ya inicializado no reejecuta este script:
+-- hay que aplicarlo a mano como bc_admin o recrear el volumen.
 -- La base `keycloak` (issue 06). En un volumen ya inicializado este script
 -- no vuelve a correr: el one-shot keycloak-db-init la crea si falta.
 
@@ -19,12 +22,56 @@ BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'bc_agente') THEN
     CREATE ROLE bc_agente LOGIN PASSWORD 'cambiar_me';
   END IF;
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'bc_auditor') THEN
+    CREATE ROLE bc_auditor LOGIN PASSWORD 'cambiar_me';
+  END IF;
 END
 $$;
 
-GRANT CONNECT ON DATABASE basecards TO bc_app, bc_agente;
-GRANT USAGE ON SCHEMA public TO bc_app, bc_agente;
+GRANT CONNECT ON DATABASE basecards TO bc_app, bc_agente, bc_auditor;
+GRANT USAGE ON SCHEMA public TO bc_app, bc_agente, bc_auditor;
 GRANT CREATE ON SCHEMA public TO bc_app;
+
+-- Bitácora append-only (issue 12). El dueño es quien corre este script (bc_admin).
+CREATE TABLE IF NOT EXISTS auditoria (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    fecha timestamptz NOT NULL,
+    run_id text,
+    usuario text,
+    agente text NOT NULL,
+    actuando_por text,
+    herramienta text,
+    entrada_resumen text,
+    salida_resumen text,
+    hash_entrada text,
+    hash_salida text,
+    permitida boolean,
+    codigo text,
+    mensaje text,
+    contenido jsonb NOT NULL,
+    hash_anterior text NOT NULL,
+    hash text NOT NULL
+);
+
+REVOKE ALL ON TABLE auditoria FROM PUBLIC, bc_agente;
+GRANT INSERT, SELECT ON TABLE auditoria TO bc_app;
+GRANT USAGE, SELECT ON SEQUENCE auditoria_id_seq TO bc_app;
+GRANT SELECT ON TABLE auditoria TO bc_auditor;
+
+CREATE OR REPLACE FUNCTION auditoria_rechazar_mutacion()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RAISE EXCEPTION 'auditoria es append-only: % no está permitido', TG_OP;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS auditoria_sin_update_delete ON auditoria;
+CREATE TRIGGER auditoria_sin_update_delete
+    BEFORE UPDATE OR DELETE ON auditoria
+    FOR EACH ROW
+    EXECUTE FUNCTION auditoria_rechazar_mutacion();
 
 CREATE SCHEMA IF NOT EXISTS agente AUTHORIZATION bc_agente;
 

@@ -6,7 +6,7 @@
 
 COMPOSE := docker compose -f docker-compose.yml
 
-.PHONY: modelos up up-ligero up-ligero-host down logs init smoke demo
+.PHONY: modelos up up-ligero up-ligero-host down logs init smoke demo verificar-auditoria
 
 # docker compose --profile setup run --rm ollama-pull
 modelos:
@@ -49,3 +49,7 @@ smoke:
 # Sin Docker: python -m basecards.modelo.demo --corte 202609 (solo Parquet y JSON).
 demo:
 	$(COMPOSE) --profile e2 run --rm mpdc
+
+# python -m basecards.seguridad verificar-auditoria
+verificar-auditoria:
+	python -m basecards.seguridad verificar-auditoria

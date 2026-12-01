@@ -20,6 +20,7 @@ from langchain_core.tools import FILTERED_ARGS, BaseTool
 from langchain_core.tools.base import create_schema_from_function
 from pydantic import PrivateAttr
 
+from basecards.plataforma.auditoria import marcar_herramienta, registrar_llamada, soltar_herramienta
 from basecards.plataforma.contexto import contexto_desde_config
 from basecards.plataforma.policy import PROHIBIDAS, check
 
@@ -121,11 +122,22 @@ class HerramientaSegura(BaseTool):
     def _run(self, *args: Any, **kwargs: Any) -> str:
         config = ensure_config()
         contexto = contexto_desde_config(config)
-        decision = check(contexto, self.name, dict(kwargs))
-        if not decision.permitida:
-            return decision.mensaje
-        resultado = self._funcion(*args, **kwargs)
-        return acotar_salida(resultado, self.max_caracteres)
+        token = marcar_herramienta()
+        try:
+            decision = check(contexto, self.name, dict(kwargs))
+            if not decision.permitida:
+                registrar_llamada(contexto, self.name, kwargs, decision.mensaje, decision)
+                return decision.mensaje
+            try:
+                resultado = self._funcion(*args, **kwargs)
+            except Exception as exc:
+                registrar_llamada(contexto, self.name, kwargs, str(exc), decision)
+                raise
+            texto = acotar_salida(resultado, self.max_caracteres)
+            registrar_llamada(contexto, self.name, kwargs, resultado, decision)
+            return texto
+        finally:
+            soltar_herramienta(token)
 
 
 def herramienta_segura(
@@ -138,6 +150,7 @@ def herramienta_segura(
 
     Si ``check`` niega, la herramienta devuelve el mensaje. Si la función lanza,
     la excepción sigue su camino: el loop ReAct ya la convierte en aviso.
+    En los tres casos queda una fila en la bitácora.
     """
 
     def decorar(fn: Callable[..., Any]) -> HerramientaSegura:

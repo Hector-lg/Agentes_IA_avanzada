@@ -7,6 +7,7 @@ tablas y gráficas que produjo ``graficas_generar``.
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -96,8 +97,13 @@ def marcadores_seccion(
         graficas = _yaml(skill_ruta / "charts.yaml").get("graficas", {})
         # Una gráfica que compara cosechas no se describe con cifras de una sola:
         # el modelo concluía que el volumen era igual en todas.
-        series = graficas.get(recurso, {}).get("series", [])
+        grafica = graficas.get(recurso, {})
+        series = grafica.get("series", [])
         if series and all(serie.get("agrupacion") == ["VINTAGE"] for serie in series):
+            return {}
+        # La tabla fuera de intervalo habla de muchas cosechas: con las cifras de
+        # una sola, el modelo las copiaba y describía otra cosa.
+        if grafica.get("origen") == "modelo_curva_esperada":
             return {}
         elegidas = _metricas_de(graficas.get(recurso, {}), elegidas) or elegidas
     else:
@@ -137,6 +143,35 @@ def _orden(nombres: list[str]) -> str:
     return ", ".join(nombres)
 
 
+def _hecho_fuera_de_intervalo(
+    rotulo: str, columnas: list[str], filas: list[list[Any]], textos: list[str]
+) -> str:
+    """Cuántas filas quedan arriba o abajo de la banda y cuál se desvía más."""
+    observado, inferior, superior = (columnas.index(c) for c in ("observado", "q05", "q95"))
+    arriba = [t for f, t in zip(filas, textos, strict=True) if f[observado] > f[superior]]
+    abajo = [t for f, t in zip(filas, textos, strict=True) if f[observado] < f[inferior]]
+    partes = [f"La tabla {rotulo} es de tasa NCL por segmento (cosecha / estrategia)."]
+    # Un segmento que se repite por encima en varios MOB es una señal sostenida, más
+    # relevante que una desviación grande en un solo MOB con cifras diminutas.
+    sostenidos = [texto for texto, veces in Counter(arriba).most_common() if veces > 1]
+    if sostenidos:
+        partes.append(
+            f"Hallazgo principal: {sostenidos[0]} está peor que lo esperado en varios MOB "
+            "seguidos de la tabla; va en el título."
+        )
+    if arriba:
+        partes.append(f"Peor que lo esperado (por encima), por ejemplo: {', '.join(arriba[:3])}.")
+    if abajo:
+        partes.append(f"Mejor que lo esperado (por debajo), por ejemplo: {', '.join(abajo[:3])}.")
+    posicion = "por encima" if filas[0][observado] > filas[0][superior] else "por debajo"
+    partes.append(f"La mayor desviación es {textos[0]}, {posicion} del intervalo.")
+    partes.append(
+        "Son solo ejemplos: no digas cuántas filas hay de cada tipo ni generalices a toda "
+        "una estrategia lo que pasa en un segmento."
+    )
+    return " ".join(partes)
+
+
 def hechos_seccion(
     recurso: str | None,
     graficas: list[Mapping[str, Any]],
@@ -156,6 +191,9 @@ def hechos_seccion(
             textos = [
                 " / ".join(str(v) for v in fila if isinstance(v, str)) for fila in filas
             ]
+            if {"observado", "q05", "q95"} <= set(columnas) and filas:
+                hechos.append(_hecho_fuera_de_intervalo(rotulo, columnas, filas, textos))
+                continue
             for indice, columna in enumerate(columnas):
                 numeros = [
                     (fila[indice], texto)

@@ -24,7 +24,8 @@ PATRON_NUMERO = re.compile(r"\d+(?:[.,]\d+)?")
 
 # Valores que describen estructura o categorías, no cifras calculadas.
 PATRONES_PERMITIDOS = (
-    re.compile(r"\bMOB\s*\d+\b", re.IGNORECASE),
+    re.compile(r"\bMOB\s*\d+(?:\s*(?:,|y|a|e|-|–)\s*(?:MOB\s*)?\d+(?![\d.,]?\d|\s*%))*", re.IGNORECASE),
+    re.compile(r"\b(?:30|60|90)\s+d[ií]as\b", re.IGNORECASE),
     re.compile(r"\b\d{4}-Q[1-4]\b", re.IGNORECASE),
     re.compile(
         r"\b(?:ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic|enero|febrero|"

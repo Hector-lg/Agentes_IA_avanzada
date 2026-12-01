@@ -757,9 +757,15 @@ def _insertar_tabla(
         raise PptxError("E-PPT-043", f"no se pudo crear la tabla {nombre!r}: {exc}") from exc
 
     tabla = forma.table
-    ancho_columna = ancho // len(columnas)
-    for columna in tabla.columns:
-        columna.width = ancho_columna
+    # Ancho según el texto más largo: así los nombres de estrategia no se parten.
+    pesos = [
+        max(7, min(24, max(len(str(celda)) for celda in [titulo, *(f[i] for f in filas)])))
+        if any(isinstance(f[i], str) for f in filas)
+        else max(7, min(20, len(titulo) + 1))
+        for i, titulo in enumerate(columnas)
+    ]
+    for columna, peso in zip(tabla.columns, pesos, strict=True):
+        columna.width = int(ancho) * peso // sum(pesos)
 
     tabla.rows[0].height = alto_fila
     for indice, columna in enumerate(columnas):

@@ -1,0 +1,191 @@
+# ruff: noqa: F811 - `portal` es la fixture de test_portal
+"""E6 Documentos: generar, revisar, descargar y aprobar desde el portal.
+
+El servicio corre con las herramientas falsas del grafo y en el mismo hilo. En modo local la
+página lo usa directo; con login, `BackendAPI` se sustituye por el mismo servicio para no
+levantar la API.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from basecards.portal import presentaciones as pres
+from basecards.portal.cliente import SesionExpirada
+from basecards.portal.sesion import Usuario
+from basecards.presentaciones.servicio import ServicioPresentaciones
+from tests.portal.test_portal import claims, portal  # noqa: F401 - fixture del portal
+from tests.presentaciones.test_servicio import EjecutorInmediato, _dependencias_falsas
+
+PAGINA = "paginas/documentos.py"
+
+
+@pytest.fixture
+def servicio(tmp_path: Path) -> ServicioPresentaciones:
+    return ServicioPresentaciones(
+        raiz=tmp_path / "artefactos",
+        fabrica_dependencias=_dependencias_falsas,
+        ejecutor=EjecutorInmediato(),
+    )
+
+
+@pytest.fixture
+def local(portal, servicio, monkeypatch):
+    """Portal en modo local con el servicio de prueba."""
+    monkeypatch.setenv("PORTAL_SIN_LOGIN", "1")
+    monkeypatch.setattr(pres, "servicio_local", lambda: servicio)
+    del portal.secrets["auth"]
+    return portal
+
+
+def _generar(at):
+    at = at.run().switch_page(PAGINA).run()
+    at.radio[0].set_value("plantilla")
+    at.button(key="FormSubmitter:generar-Generar").click()
+    return at.run()
+
+
+def test_la_pagina_aparece_en_la_barra(local):
+    at = local.run()
+    assert "`E6` Documentos" in [e.proto.label for e in at.get("page_link")]
+
+
+def test_sin_trabajos_invita_a_generar(local):
+    at = local.run().switch_page(PAGINA).run()
+    assert not at.exception
+    assert at.title[0].value == "Documentos"
+    assert "Todavía no hay presentaciones" in at.info[0].value
+    assert any(o.startswith("seguimiento-cosechas ") for o in at.selectbox[0].options)
+
+
+def test_generar_revisar_y_aprobar(local, servicio):
+    at = _generar(local)
+    assert not at.exception
+
+    html = " ".join(h.proto.body for h in at.get("html"))
+    assert "Espera tu aprobación" in html
+    assert "Texto de prueba" in html
+    assert "0 discrepancias" in html
+    assert [b.proto.label for b in at.get("download_button")] == ["Descargar .pptx (borrador)"]
+    assert any("Sin miniaturas" in c.value for c in at.caption)
+
+    at.text_area(key=next(k for k in _claves(at) if k.startswith("comentarios-"))).input("Ok")
+    at.button(key="d-aprobar").click().run()
+    assert not at.exception
+
+    trabajo = servicio.listar(pres.BackendLocal(servicio, _local()).quien)[0]
+    assert trabajo.estado == "publicado"
+    assert trabajo.decisiones[0]["comentarios"] == "Ok"
+    html = " ".join(h.proto.body for h in at.get("html"))
+    assert "Publicado" in html
+    assert [b.proto.label for b in at.get("download_button")] == ["Descargar .pptx"]
+
+
+def test_pedir_ajustes_no_publica(local, servicio):
+    at = _generar(local)
+    at.button(key="d-solicitar_cambios").click().run()
+
+    html = " ".join(h.proto.body for h in at.get("html"))
+    assert "Ajustes pedidos" in html
+    assert [t.estado for t in servicio.listar(pres.BackendLocal(servicio, _local()).quien)] == [
+        "cambios_solicitados"
+    ]
+
+
+def test_con_login_usa_la_api_con_el_token(portal, servicio, monkeypatch):
+    tokens: list[str] = []
+
+    def backend(usuario):
+        tokens.append(usuario.token)
+        return pres.BackendLocal(servicio, usuario)
+
+    monkeypatch.setattr(pres, "backend_para", backend)
+    portal.user = claims("analista")
+    at = portal.run().switch_page(PAGINA).run()
+
+    assert not at.exception
+    assert "token-de-ana" in tokens
+
+
+def test_token_vencido_lo_avisa(portal, monkeypatch):
+    class Vencido:
+        def skills(self):
+            raise SesionExpirada("El token expiró.")
+
+    monkeypatch.setattr(pres, "backend_para", lambda usuario: Vencido())
+    portal.user = claims("analista")
+    at = portal.run().switch_page(PAGINA).run()
+
+    assert not at.exception
+    assert "Tu sesión expiró" in at.warning[0].value
+
+
+def test_auditor_no_ve_documentos(portal):
+    portal.user = claims("auditor")
+    at = portal.run()
+    assert "`E6` Documentos" not in [e.proto.label for e in at.get("page_link")]
+
+
+def test_solo_el_dueno_analista_decide_la_publicacion():
+    ana = Usuario("ana", "Ana", ("analista",), "riesgo")
+    lider = Usuario("lider1", "Líder", ("lider_riesgo",), "riesgo")
+    publicacion = {"estado": "aprobacion_publicacion", "user_id": "ana"}
+    skill = {"estado": "aprobacion_skill", "user_id": "ana"}
+
+    assert pres.puede_decidir(publicacion, ana)
+    assert not pres.puede_decidir(publicacion, lider)
+    assert pres.puede_decidir(skill, lider)
+    assert not pres.puede_decidir(skill, ana)
+
+
+def _local() -> Usuario:
+    from basecards.portal.sesion import USUARIO_LOCAL
+
+    return USUARIO_LOCAL
+
+
+def _claves(at) -> list[str]:
+    return [t.key for t in at.text_area if t.key]
+
+
+def test_el_lider_ve_el_diff_y_aprueba_la_skill(portal, tmp_path, monkeypatch):
+    from tests.presentaciones.test_proponer_skill import Herramientas
+
+    herramientas = Herramientas(tmp_path / "herramientas")
+    servicio = ServicioPresentaciones(
+        raiz=tmp_path / "artefactos",
+        fabrica_dependencias=lambda _modo: herramientas.dependencias(),
+        ejecutor=EjecutorInmediato(),
+    )
+    ana = Usuario("u-1", "Ana", ("analista",), "riesgo")
+    trabajo = pres.BackendLocal(servicio, ana).crear(
+        {
+            "skill": "seguimiento-cosechas",
+            "cohorte": "202401",
+            "corte": "202609",
+            "mob_min": 0,
+            "mob_max": 6,
+            "redaccion": "plantilla",
+        }
+    )
+    monkeypatch.setattr(pres, "backend_para", lambda usuario: pres.BackendLocal(servicio, usuario))
+    portal.user = {**claims("lider_riesgo"), "sub": "lider1", "name": "Líder"}
+    at = portal.run().switch_page(PAGINA).run()
+
+    assert not at.exception
+    assert "Skill propuesta" in [s.value for s in at.subheader]
+    assert any("Diff de schema.json" in e.label for e in at.expander)
+    assert "Tarjeta Nueva" in " ".join(str(c.value) for c in at.code)
+    assert not at.form  # el líder no genera presentaciones
+
+    at.button(key="d-aprobar").click().run()
+    assert not at.exception
+    assert servicio.obtener(ana_identidad(), trabajo["id"]).estado == "aprobacion_publicacion"
+
+
+def ana_identidad():
+    from basecards.presentaciones.servicio import Identidad
+
+    return Identidad("u-1", ("analista",), "riesgo")

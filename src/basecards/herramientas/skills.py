@@ -12,14 +12,18 @@ encabezado YAML se interpreta con ``yaml.safe_load``.
 from __future__ import annotations
 
 import argparse
+import difflib
 import hashlib
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import uuid
 from datetime import date
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 import jsonschema
 import yaml
@@ -1067,7 +1071,7 @@ def skill_validar(ruta: Path, *, raiz: Path | None = None) -> ResultadoValidacio
     """Valida una skill completa y devuelve errores y advertencias."""
     ruta = Path(ruta).expanduser().resolve()
     acc = _Acumulador()
-    nombre = ruta.name
+    nombre, version_carpeta = _nombre_logico(ruta)
 
     if raiz is not None and not _dentro_de(ruta, Path(raiz)):
         return ResultadoValidacion(
@@ -1114,6 +1118,13 @@ def skill_validar(ruta: Path, *, raiz: Path | None = None) -> ResultadoValidacio
         try:
             metadata = _cargar_metadata(ruta)
             version = metadata.version
+            if version_carpeta is not None and version_carpeta != metadata.version:
+                acc.error(
+                    "E-SKL-053",
+                    f"la carpeta dice {version_carpeta} y metadata.version {metadata.version}",
+                    "metadata.json",
+                    "version",
+                )
             if metadata.name != nombre:
                 acc.error(
                     "E-SKL-002",
@@ -1253,7 +1264,7 @@ def skills_listar(
                 metadata = _cargar_metadata(hija)
                 datos, _ = _partir_skill_md(_leer_texto(hija / "SKILL.md"))
                 frente = FrenteSkill.model_validate(datos)
-                if frente.name != hija.name:
+                if frente.name != _nombre_logico(hija)[0]:
                     raise SkillError("E-SKL-002", "nombre distinto al de la carpeta")
                 version = metadata.version
                 descripcion = frente.description
@@ -1264,7 +1275,7 @@ def skills_listar(
                 valido = False
             resumenes.append(
                 ResumenSkill(
-                    nombre=hija.name,
+                    nombre=_nombre_logico(hija)[0],
                     version=version,
                     descripcion=descripcion,
                     aprobador=aprobador,
@@ -1339,6 +1350,572 @@ def skills_leer(
 
 
 # ---------------------------------------------------------------------------
+# Borradores, diff y versiones (RB-07, RB-08)
+# ---------------------------------------------------------------------------
+
+#: ``<nombre>-<MAJOR.MINOR.PATCH>``: carpeta de un borrador en ``borradores/{user_id}/``.
+CARPETA_BORRADOR_RE = re.compile(
+    r"^(?P<nombre>[a-z0-9][a-z0-9-]{1,63})-(?P<version>\d+\.\d+\.\d+)$"
+)
+Cambio = Literal["mayor", "menor", "parche"]
+#: Claves de una métrica que definen su fórmula: cambiarlas es un cambio mayor.
+_CLAVES_FORMULA = ("numerador", "denominador", "expresion")
+
+
+def _nombre_logico(ruta: Path) -> tuple[str, str | None]:
+    """Nombre de la skill y versión de la carpeta (solo en borradores ``<nombre>-<versión>``)."""
+    if ruta.parent.parent.name == "borradores":
+        coincidencia = CARPETA_BORRADOR_RE.fullmatch(ruta.name)
+        if coincidencia:
+            return coincidencia["nombre"], coincidencia["version"]
+    return ruta.name, None
+
+
+def siguiente_version(actual: str, cambio: Cambio) -> str:
+    """SemVer: fórmula cambiada = mayor; campo, categoría o métrica nueva = menor; texto = parche."""
+    if not VERSION_RE.fullmatch(actual):
+        raise SkillError("E-SKL-053", f"versión inválida '{actual}'", "metadata.json")
+    mayor, menor, parche = (int(parte) for parte in actual.split("."))
+    if cambio == "mayor":
+        return f"{mayor + 1}.0.0"
+    if cambio == "menor":
+        return f"{mayor}.{menor + 1}.0"
+    return f"{mayor}.{menor}.{parche + 1}"
+
+
+def _formula(metrica: dict[str, Any]) -> dict[str, Any]:
+    return {clave: metrica.get(clave) for clave in _CLAVES_FORMULA}
+
+
+def _leer_yaml_mapa(ruta: Path) -> dict[str, Any]:
+    datos = yaml.safe_load(_leer_texto(ruta)) if ruta.is_file() else {}
+    return datos if isinstance(datos, dict) else {}
+
+
+def clasificar_cambio(aprobada: Path, borrador: Path) -> Cambio:
+    """Qué tanto cambia el borrador respecto de la skill aprobada de la que salió."""
+    antes = _leer_yaml_mapa(aprobada / "metrics.yaml")
+    despues = _leer_yaml_mapa(borrador / "metrics.yaml")
+    metricas_antes = antes.get("metricas") or {}
+    metricas_despues = despues.get("metricas") or {}
+    for nombre, metrica in metricas_antes.items():
+        nueva = metricas_despues.get(nombre)
+        if not isinstance(nueva, dict) or _formula(nueva) != _formula(metrica):
+            return "mayor"
+    for clave in ("acumulados", "filtro_exposicion"):
+        if antes.get(clave) != despues.get(clave):
+            return "mayor"
+    if set(metricas_despues) - set(metricas_antes):
+        return "menor"
+    esquema_antes = json.loads(_leer_texto(aprobada / "schema.json"))
+    esquema_despues = json.loads(_leer_texto(borrador / "schema.json"))
+    if esquema_antes.get("columnas") != esquema_despues.get("columnas") or esquema_antes.get(
+        "catalogos"
+    ) != esquema_despues.get("catalogos"):
+        return "menor"
+    if _leer_yaml_mapa(aprobada / "charts.yaml") != _leer_yaml_mapa(borrador / "charts.yaml"):
+        return "menor"
+    return "parche"
+
+
+def skill_diff(aprobada: Path, borrador: Path) -> dict[str, Any]:
+    """Lo que ve el aprobador: diff unificado por archivo y resumen de campos y métricas."""
+    aprobada, borrador = Path(aprobada).resolve(), Path(borrador).resolve()
+    archivos: dict[str, str] = {}
+    for nombre in ARCHIVOS_TEXTO:
+        antes = (
+            (aprobada / nombre).read_text(encoding="utf-8") if (aprobada / nombre).is_file() else ""
+        )
+        despues = (
+            (borrador / nombre).read_text(encoding="utf-8") if (borrador / nombre).is_file() else ""
+        )
+        lineas = list(
+            difflib.unified_diff(
+                antes.replace("\r\n", "\n").splitlines(),
+                despues.replace("\r\n", "\n").splitlines(),
+                fromfile=f"aprobadas/{aprobada.name}/{nombre}",
+                tofile=f"borradores/{borrador.name}/{nombre}",
+                lineterm="",
+            )
+        )
+        if lineas:
+            archivos[nombre] = "\n".join(lineas)
+
+    esquema_antes = json.loads(_leer_texto(aprobada / "schema.json"))
+    esquema_despues = json.loads(_leer_texto(borrador / "schema.json"))
+    columnas_antes = esquema_antes.get("columnas") or {}
+    columnas_nuevas = sorted(set(esquema_despues.get("columnas") or {}) - set(columnas_antes))
+    categorias: dict[str, list[str]] = {}
+    for catalogo, valores in (esquema_despues.get("catalogos") or {}).items():
+        previos = set((esquema_antes.get("catalogos") or {}).get(catalogo, []))
+        nuevos = [v for v in valores if v not in previos]
+        if nuevos:
+            categorias[catalogo] = nuevos
+    metricas_antes = _leer_yaml_mapa(aprobada / "metrics.yaml").get("metricas") or {}
+    metricas_despues = _leer_yaml_mapa(borrador / "metrics.yaml").get("metricas") or {}
+    return {
+        "skill": _nombre_logico(borrador)[0],
+        "version_actual": _cargar_metadata(aprobada).version,
+        "version_propuesta": _cargar_metadata(borrador).version,
+        "cambio": clasificar_cambio(aprobada, borrador),
+        "archivos": archivos,
+        "columnas_nuevas": columnas_nuevas,
+        "categorias_nuevas": categorias,
+        "metricas_nuevas": sorted(set(metricas_despues) - set(metricas_antes)),
+        "metricas_cambiadas": sorted(
+            n
+            for n, m in metricas_antes.items()
+            if n in metricas_despues and _formula(metricas_despues[n]) != _formula(m)
+        ),
+    }
+
+
+class BorradorSkill(BaseModel):
+    """Resultado de ``skill_proponer_borrador``."""
+
+    nombre: str
+    version: str
+    version_base: str
+    cambio: Cambio
+    ruta: str
+    base: str
+    motivo: str
+    validacion: dict[str, Any]
+    diff: dict[str, Any]
+
+
+def _escribir_json(ruta: Path, datos: dict[str, Any]) -> None:
+    ruta.write_text(json.dumps(datos, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _actualizar_esquema(
+    ruta: Path, columnas_nuevas: dict[str, dict[str, Any]], categorias_nuevas: dict[str, list[str]]
+) -> None:
+    esquema = json.loads(_leer_texto(ruta / "schema.json"))
+    columnas = esquema.setdefault("columnas", {})
+    catalogos = esquema.setdefault("catalogos", {})
+    for columna, propuesta in columnas_nuevas.items():
+        definicion = {k: v for k, v in propuesta.items() if k != "valores"}
+        definicion.setdefault("descripcion", "Campo nuevo detectado en el paquete (RB-07)")
+        columnas[columna] = definicion
+        if propuesta.get("catalogo") and propuesta.get("valores"):
+            catalogos[propuesta["catalogo"]] = [str(v) for v in propuesta["valores"]]
+    for columna, valores in categorias_nuevas.items():
+        nombre = (columnas.get(columna) or {}).get("catalogo")
+        if not nombre:
+            continue
+        lista = catalogos.setdefault(nombre, [])
+        lista.extend(str(v) for v in valores if str(v) not in lista)
+    _escribir_json(ruta / "schema.json", esquema)
+
+
+def _actualizar_metricas(ruta: Path, metricas_nuevas: dict[str, dict[str, Any]]) -> None:
+    """Agrega métricas en el DSL cerrado; ``skill_validar`` las revisa después."""
+    if not metricas_nuevas:
+        return
+    documento = _leer_yaml_mapa(ruta / "metrics.yaml")
+    documento.setdefault("metricas", {}).update(metricas_nuevas)
+    (ruta / "metrics.yaml").write_text(
+        yaml.safe_dump(documento, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
+
+
+def _anotar_skill_md(
+    ruta: Path, version: str, motivo: str, columnas: list[str], categorias: dict[str, list[str]]
+) -> None:
+    """Agrega al final de ``SKILL.md`` el historial del cambio (fuera de ``## Secciones``)."""
+    lineas = ["", f"## Cambios propuestos en {version}", "", motivo.strip() or "Sin motivo."]
+    if columnas:
+        lineas.append("")
+        lineas.append("Campos nuevos: " + ", ".join(columnas) + ".")
+    for columna, valores in categorias.items():
+        lineas.append(f"Categorías nuevas de {columna}: " + ", ".join(valores) + ".")
+    texto = _leer_texto(ruta / "SKILL.md").rstrip("\n")
+    (ruta / "SKILL.md").write_text(texto + "\n" + "\n".join(lineas) + "\n", encoding="utf-8")
+
+
+def _actualizar_metadata(
+    ruta: Path, *, version: str, autor: str, aprobador: str, cambios: str, fecha: date
+) -> None:
+    metadata = json.loads(_leer_texto(ruta / "metadata.json"))
+    metadata.update(
+        {
+            "version": version,
+            "autor": autor,
+            "aprobador": aprobador,
+            "fecha_aprobacion": fecha.isoformat(),
+            "cambios": cambios,
+            "hash_contenido": skill_hash_contenido(ruta),
+            "hash_template": _hash_archivo(ruta / "template.pptx")
+            if (ruta / "template.pptx").is_file()
+            else None,
+        }
+    )
+    _escribir_json(ruta / "metadata.json", metadata)
+
+
+def skill_mas_parecida(columnas: set[str], raiz: Path | None = None) -> str:
+    """La skill aprobada cuyo ``schema.json`` comparte más columnas con el paquete."""
+    base = raiz_skills(raiz)
+    mejor, puntos = "", -1
+    for resumen in skills_listar(base):
+        if not resumen.valido:
+            continue
+        esquema = json.loads(_leer_texto(Path(resumen.ruta) / "schema.json"))
+        comunes = len(columnas & set(esquema.get("columnas") or {}))
+        if comunes > puntos:
+            mejor, puntos = resumen.nombre, comunes
+    if not mejor:
+        raise SkillError("E-SKL-001", "no hay skills aprobadas válidas para copiar")
+    return mejor
+
+
+def skill_proponer_borrador(
+    base: str,
+    user_id: str,
+    *,
+    motivo: str,
+    columnas_nuevas: dict[str, dict[str, Any]] | None = None,
+    categorias_nuevas: dict[str, list[str]] | None = None,
+    metricas_nuevas: dict[str, dict[str, Any]] | None = None,
+    raiz: Path | None = None,
+    hoy: date | None = None,
+) -> BorradorSkill:
+    """Copia la skill aprobada ``base`` a ``borradores/{user_id}/<nombre>-<versión>/``.
+
+    Actualiza ``schema.json`` (campos y categorías nuevas), ``metrics.yaml`` (métricas nuevas
+    en el DSL), ``SKILL.md`` (historial del cambio) y ``metadata.json`` (versión propuesta,
+    autor, ``aprobador = "pendiente"`` y hashes). Nunca escribe en ``aprobadas/`` (RB-07).
+    """
+    raiz_base = raiz_skills(raiz)
+    _validar_nombre(base)
+    _validar_usuario(user_id)
+    aprobada = (raiz_base / "aprobadas" / base).resolve()
+    if not aprobada.is_dir() or not _dentro_de(aprobada, raiz_base / "aprobadas"):
+        raise SkillError("E-SKL-001", f"skill aprobada '{base}' no encontrada")
+    version_base = _cargar_metadata(aprobada).version
+    columnas_nuevas = dict(columnas_nuevas or {})
+    categorias_nuevas = dict(categorias_nuevas or {})
+    metricas_nuevas = dict(metricas_nuevas or {})
+    if not (columnas_nuevas or categorias_nuevas or metricas_nuevas):
+        raise SkillError("E-SKL-070", "no hay cambios que proponer")
+
+    # La versión final se decide con el borrador escrito; se arma en una carpeta temporal.
+    carpeta_usuario = raiz_base / "borradores" / user_id
+    carpeta_usuario.mkdir(parents=True, exist_ok=True)
+    temporal = carpeta_usuario / f".{base}-{uuid.uuid4().hex[:8]}"
+    shutil.copytree(aprobada, temporal, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    try:
+        _actualizar_esquema(temporal, columnas_nuevas, categorias_nuevas)
+        _actualizar_metricas(temporal, metricas_nuevas)
+        cambio = clasificar_cambio(aprobada, temporal)
+        version = siguiente_version(version_base, cambio)
+        destino = carpeta_usuario / f"{base}-{version}"
+        if destino.exists():
+            raise SkillError(
+                "E-SKL-071", f"ya existe el borrador {destino.name}; apruébalo o descártalo"
+            )
+        _anotar_skill_md(temporal, version, motivo, sorted(columnas_nuevas), categorias_nuevas)
+        _actualizar_metadata(
+            temporal,
+            version=version,
+            autor=user_id,
+            aprobador="pendiente",
+            cambios=motivo.strip() or "Cambio propuesto",
+            fecha=hoy or date.today(),
+        )
+        temporal.rename(destino)
+    except BaseException:
+        shutil.rmtree(temporal, ignore_errors=True)
+        raise
+
+    validacion = skill_validar(destino, raiz=raiz_base)
+    return BorradorSkill(
+        nombre=base,
+        version=version,
+        version_base=version_base,
+        cambio=cambio,
+        ruta=str(destino),
+        base=str(aprobada),
+        motivo=motivo,
+        validacion=validacion.model_dump(mode="json"),
+        diff=skill_diff(aprobada, destino),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Pruebas, promoción y reversión (RB-08)
+# ---------------------------------------------------------------------------
+
+
+class ResultadoPrueba(BaseModel):
+    """Salida de ``skillctl test``: código y las últimas líneas de pytest."""
+
+    codigo: int
+    salida: str = ""
+
+    @property
+    def ok(self) -> bool:
+        return self.codigo == 0
+
+
+def skill_probar(ruta: Path, *, timeout_s: float = 300) -> ResultadoPrueba:
+    """``skillctl test``: corre las pruebas de ``<skill>/tests`` con pytest.
+
+    Sin carpeta ``tests/`` no hay nada que probar y el resultado es un error: una skill que se
+    va a aprobar debe traer pruebas (Manual §4.9.3, paso 7).
+    """
+    ruta = Path(ruta).expanduser().resolve()
+    pruebas = ruta / "tests"
+    if not pruebas.is_dir():
+        return ResultadoPrueba(codigo=4, salida=f"falta la carpeta {pruebas.name}/")
+    try:
+        proceso = subprocess.run(
+            [sys.executable, "-m", "pytest", str(pruebas), "-q", "-p", "no:cacheprovider"],
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return ResultadoPrueba(codigo=124, salida=f"las pruebas excedieron {timeout_s:g} s")
+    salida = (proceso.stdout or "") + (proceso.stderr or "")
+    return ResultadoPrueba(codigo=proceso.returncode, salida=salida[-4000:])
+
+
+class Versionador(Protocol):
+    """Guarda en el control de versiones la carpeta de una skill aprobada."""
+
+    def etiqueta_existe(self, etiqueta: str) -> bool: ...
+
+    def confirmar(self, ruta: Path, mensaje: str, etiqueta: str | None) -> str: ...
+
+    def restaurar(self, ruta: Path, etiqueta: str) -> None: ...
+
+
+class GitVersionador:
+    """Commit y etiqueta con ``git``, solo sobre la carpeta de la skill.
+
+    ``git commit --only`` deja fuera cualquier otro cambio del árbol de trabajo: aprobar una
+    skill nunca se lleva archivos ajenos. El commit usa la identidad configurada en el repo.
+    """
+
+    def __init__(self, repo: Path, *, git: str = "git") -> None:
+        self.repo = Path(repo).resolve()
+        self.git = git
+
+    @classmethod
+    def desde(cls, ruta: Path) -> GitVersionador:
+        proceso = subprocess.run(
+            ["git", "-C", str(ruta), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proceso.returncode != 0:
+            raise SkillError("E-SKL-075", f"{ruta} no está en un repositorio git")
+        return cls(Path(proceso.stdout.strip()))
+
+    def _git(self, *argumentos: str) -> str:
+        proceso = subprocess.run(
+            [self.git, "-C", str(self.repo), *argumentos],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proceso.returncode != 0:
+            detalle = (proceso.stderr or proceso.stdout).strip()[:500]
+            raise SkillError("E-SKL-075", f"git {argumentos[0]} falló: {detalle}")
+        return proceso.stdout.strip()
+
+    def _relativa(self, ruta: Path) -> str:
+        return Path(ruta).resolve().relative_to(self.repo).as_posix()
+
+    def etiqueta_existe(self, etiqueta: str) -> bool:
+        return bool(self._git("tag", "--list", etiqueta))
+
+    def confirmar(self, ruta: Path, mensaje: str, etiqueta: str | None) -> str:
+        relativa = self._relativa(ruta)
+        self._git("add", "--all", "--", relativa)
+        self._git("commit", "--only", "--quiet", "-m", mensaje, "--", relativa)
+        if etiqueta:
+            self._git("tag", "--annotate", etiqueta, "-m", mensaje.splitlines()[0])
+        return self._git("rev-parse", "HEAD")
+
+    def restaurar(self, ruta: Path, etiqueta: str) -> None:
+        relativa = self._relativa(ruta)
+        shutil.rmtree(ruta, ignore_errors=True)
+        self._git("checkout", etiqueta, "--", relativa)
+
+
+class PromocionSkill(BaseModel):
+    """Resultado de ``skill_promover``."""
+
+    nombre: str
+    version: str
+    ruta: str
+    etiqueta: str
+    commit: str | None
+    hash_contenido: str
+    aprobador: str
+    ya_promovida: bool = False
+
+
+def etiqueta_skill(nombre: str, version: str) -> str:
+    return f"skill/{nombre}@{version}"
+
+
+def _version_tupla(version: str) -> tuple[int, int, int]:
+    mayor, menor, parche = (int(parte) for parte in version.split("."))
+    return mayor, menor, parche
+
+
+def skill_promover(
+    borrador: Path,
+    aprobador: str,
+    *,
+    raiz: Path | None = None,
+    versionador: Versionador | None = None,
+    hoy: date | None = None,
+    permitir_autor: bool = False,
+) -> PromocionSkill:
+    """Mueve el borrador aprobado a ``aprobadas/<nombre>/`` y lo versiona (RB-08).
+
+    Escribe aprobador y fecha en ``metadata.json``, recalcula ``hash_contenido``, hace un
+    commit solo con la carpeta de la skill y la etiqueta ``skill/<nombre>@<versión>``.
+
+    Es idempotente: si la versión ya está aprobada con el mismo contenido, no vuelve a
+    mover ni a etiquetar (la reanudación del grafo no duplica efectos). Si git falla, la
+    versión aprobada anterior se restaura.
+    """
+    raiz_base = raiz_skills(raiz)
+    ruta = Path(borrador).expanduser().resolve()
+    nombre, version = _nombre_logico(ruta)
+    if version is None or not _dentro_de(ruta, raiz_base / "borradores"):
+        raise SkillError("E-SKL-060", f"{ruta} no es un borrador de {raiz_base / 'borradores'}")
+    _validar_usuario(aprobador)
+    destino = raiz_base / "aprobadas" / nombre
+    etiqueta = etiqueta_skill(nombre, version)
+    versionador = versionador or GitVersionador.desde(raiz_base)
+
+    if not ruta.is_dir():
+        if destino.is_dir() and _cargar_metadata(destino).version == version:
+            metadata = _cargar_metadata(destino)
+            return PromocionSkill(
+                nombre=nombre,
+                version=version,
+                ruta=str(destino),
+                etiqueta=etiqueta,
+                commit=None,
+                hash_contenido=metadata.hash_contenido,
+                aprobador=metadata.aprobador,
+                ya_promovida=True,
+            )
+        raise SkillError("E-SKL-001", f"no existe el borrador {ruta}")
+
+    metadata = _cargar_metadata(ruta)
+    if metadata.autor == aprobador and not permitir_autor:
+        raise SkillError("E-SKL-074", "quien propuso la skill no puede aprobarla (S-09)")
+    validacion = skill_validar(ruta, raiz=raiz_base)
+    if not validacion.valido:
+        raise SkillError(
+            "E-SKL-073", f"el borrador no valida: {[h.codigo for h in validacion.errores]}"
+        )
+    if destino.is_dir():
+        vigente = _cargar_metadata(destino).version
+        if _version_tupla(version) <= _version_tupla(vigente):
+            raise SkillError(
+                "E-SKL-072",
+                f"la versión {version} no es mayor que la aprobada {vigente}; vuelve a proponer",
+            )
+    if versionador.etiqueta_existe(etiqueta):
+        raise SkillError("E-SKL-072", f"la etiqueta {etiqueta} ya existe")
+
+    _actualizar_metadata(
+        ruta,
+        version=version,
+        autor=metadata.autor,
+        aprobador=aprobador,
+        cambios=metadata.cambios,
+        fecha=hoy or date.today(),
+    )
+    respaldo = destino.with_name(f".{nombre}-respaldo-{uuid.uuid4().hex[:8]}")
+    if destino.is_dir():
+        destino.rename(respaldo)
+    ruta.rename(destino)
+    mensaje = (
+        f"feat(skills): aprobar {nombre}@{version}\n\n"
+        f"Aprobó {aprobador} (lider_riesgo). Propuso {metadata.autor}.\n"
+        f"Motivo: {metadata.cambios}"
+    )
+    try:
+        commit = versionador.confirmar(destino, mensaje, etiqueta)
+    except BaseException:
+        destino.rename(ruta)
+        if respaldo.is_dir():
+            respaldo.rename(destino)
+        raise
+    shutil.rmtree(respaldo, ignore_errors=True)
+    return PromocionSkill(
+        nombre=nombre,
+        version=version,
+        ruta=str(destino),
+        etiqueta=etiqueta,
+        commit=commit,
+        hash_contenido=_cargar_metadata(destino).hash_contenido,
+        aprobador=aprobador,
+    )
+
+
+def skill_revertir(
+    nombre: str,
+    version: str,
+    *,
+    motivo: str,
+    raiz: Path | None = None,
+    versionador: Versionador | None = None,
+) -> str:
+    """Vuelve ``aprobadas/<nombre>/`` a la etiqueta ``skill/<nombre>@<versión>`` (RB-08).
+
+    La reversión es un commit nuevo; el historial y las etiquetas no se reescriben.
+    """
+    raiz_base = raiz_skills(raiz)
+    _validar_nombre(nombre)
+    if not VERSION_RE.fullmatch(version):
+        raise SkillError("E-SKL-053", f"versión inválida '{version}'")
+    versionador = versionador or GitVersionador.desde(raiz_base)
+    etiqueta = etiqueta_skill(nombre, version)
+    if not versionador.etiqueta_existe(etiqueta):
+        raise SkillError("E-SKL-076", f"no existe la etiqueta {etiqueta}")
+    destino = raiz_base / "aprobadas" / nombre
+    versionador.restaurar(destino, etiqueta)
+    return versionador.confirmar(
+        destino, f"revert(skills): volver {nombre} a {version}\n\n{motivo}", None
+    )
+
+
+def skill_descartar_borrador(borrador: Path, *, raiz: Path | None = None) -> Path:
+    """Aparta un borrador rechazado a ``borradores/{user_id}/.descartados/`` (queda de evidencia).
+
+    ``skills_listar`` no lee carpetas que empiezan con punto, así que ya no se ofrece.
+    """
+    raiz_base = raiz_skills(raiz)
+    ruta = Path(borrador).expanduser().resolve()
+    if _nombre_logico(ruta)[1] is None or not _dentro_de(ruta, raiz_base / "borradores"):
+        raise SkillError("E-SKL-060", f"{ruta} no es un borrador de {raiz_base / 'borradores'}")
+    descartados = ruta.parent / ".descartados"
+    if not ruta.is_dir():
+        previos = sorted(descartados.glob(f"{ruta.name}-*"))
+        if previos:
+            return previos[-1]
+        raise SkillError("E-SKL-001", f"no existe el borrador {ruta}")
+    descartados.mkdir(exist_ok=True)
+    destino = descartados / f"{ruta.name}-{uuid.uuid4().hex[:8]}"
+    ruta.rename(destino)
+    return destino
+
+
+# ---------------------------------------------------------------------------
 # CLI (compatible con skillctl validate del sandbox)
 # ---------------------------------------------------------------------------
 
@@ -1353,6 +1930,9 @@ def main(argv: list[str] | None = None) -> int:
     validar = subcomandos.add_parser("validate", help="Valida una skill")
     validar.add_argument("ruta", type=Path)
 
+    probar = subcomandos.add_parser("test", help="Corre las pruebas de la skill (tests/)")
+    probar.add_argument("ruta", type=Path)
+
     listar = subcomandos.add_parser("list", help="Lista skills aprobadas")
     listar.add_argument("--raiz", type=Path, default=None)
     listar.add_argument("--json", action="store_true")
@@ -1363,6 +1943,11 @@ def main(argv: list[str] | None = None) -> int:
         resultado = skill_validar(args.ruta)
         print(resultado.resumen())
         return 0 if resultado.valido else 1
+
+    if args.comando == "test":
+        prueba = skill_probar(args.ruta)
+        print(prueba.salida)
+        return prueba.codigo
 
     resumenes = skills_listar(args.raiz)
     if args.json:

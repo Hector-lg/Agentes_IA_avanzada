@@ -30,15 +30,15 @@ from basecards.presentaciones.contexto_seccion import (
     marcadores_seccion,
     titulos_graficas,
 )
+from basecards.presentaciones.nodos.comun import (
+    RunContext,
+    obtener_run_contexto,
+    propietario,
+)
+from basecards.presentaciones.nodos.comun import capturar_error as _capturar_error
+from basecards.presentaciones.nodos.comun import error as _error
+from basecards.presentaciones.nodos.proponer_skill import CUENTA_AGENTE, crear_nodos_skill
 from basecards.presentaciones.nodos.redactar import RedaccionError, redactar_seccion
-
-
-class RunContext(TypedDict):
-    """Identidad confiable de la ejecución, fuera del estado de negocio."""
-
-    user_id: str
-    roles: tuple[str, ...]
-    area: str
 
 
 def _merge_error(
@@ -71,6 +71,14 @@ class GraphState(TypedDict, total=False):
     verificacion: dict[str, Any] | None
     aprobado: bool | None
     aprobacion_skill: bool | None
+    novedades: dict[str, Any] | None
+    borrador_skill: dict[str, Any] | None
+    prueba_skill: dict[str, Any] | None
+    deck_ejemplo: dict[str, Any] | None
+    solicitada_en: str | None
+    vence_en: str | None
+    decision_skill: dict[str, Any] | None
+    promocion_skill: dict[str, Any] | None
     auditoria_skill: dict[str, Any] | None
     auditoria_publicacion: dict[str, Any] | None
     miniaturas: list[str]
@@ -109,40 +117,17 @@ class PresentacionesDependencies:
     llm: Any | None = None
     llm_factory: Callable[[int], Any] | None = None
     sandbox_runner: Any | None = None
-
-
-def obtener_run_contexto(config: RunnableConfig) -> RunContext:
-    """Lee y valida identidad desde ``config['configurable']``."""
-    configurable = config.get("configurable", {}) if config else {}
-    user_id = configurable.get("user_id")
-    roles = configurable.get("roles", ())
-    area = configurable.get("area")
-    if not isinstance(user_id, str) or not user_id.strip():
-        raise ValueError("falta configurable.user_id")
-    if isinstance(roles, str):
-        roles = (roles,)
-    elif isinstance(roles, list):
-        roles = tuple(roles)
-    if not isinstance(roles, tuple) or not all(isinstance(rol, str) for rol in roles):
-        raise ValueError("configurable.roles debe ser una tupla o lista de textos")
-    if not isinstance(area, str) or not area.strip():
-        raise ValueError("falta configurable.area")
-    return {"user_id": user_id, "roles": roles, "area": area}
-
-
-def _error(codigo: str, mensaje: str, origen: str, *, reintentable: bool = False) -> dict[str, Any]:
-    return {
-        "codigo": codigo,
-        "mensaje": mensaje,
-        "origen": origen,
-        "reintentable": reintentable,
-    }
-
-
-def _capturar_error(exc: Exception, origen: str) -> dict[str, Any]:
-    codigo = getattr(exc, "codigo", "E-GRA-001")
-    mensaje = getattr(exc, "mensaje", str(exc))
-    return _error(str(codigo), str(mensaje), origen)
+    # Propuesta y aprobación de skills (RB-07, RB-08). Sin paquete_validar no se buscan
+    # novedades; sin skill_promover el grafo sigue con el borrador aprobado.
+    paquete_validar: Tool | None = None
+    skill_proponer_borrador: Tool | None = None
+    skill_probar: Tool | None = None
+    skill_promover: Tool | None = None
+    skill_descartar: Tool | None = None
+    deck_ejemplo: Tool | None = None
+    registrar_decision: Tool | None = None
+    plazo_aprobacion_horas: int = 72
+    reloj: Callable[[], Any] | None = None
 
 
 def _skill_path(skill: dict[str, Any] | str) -> Path:
@@ -455,70 +440,14 @@ def construir_grafo(
         except Exception as exc:  # noqa: BLE001
             return {"error": _capturar_error(exc, "validar_skill")}
 
+    nodos_skill = crear_nodos_skill(dependencias)
+
     def ruta_despues_validar(state: GraphState) -> str:
         if state.get("error"):
             return "error"
         if isinstance(state.get("skill"), dict) and state["skill"].get("requiere_aprobacion"):
-            return "interrupt_skill"
-        return "calcular_metricas"
-
-    def interrupt_skill_node(state: GraphState, config: RunnableConfig) -> dict[str, Any]:
-        try:
-            contexto = obtener_run_contexto(config)
-        except Exception as exc:  # noqa: BLE001
-            return {"error": _capturar_error(exc, "interrupt_skill")}
-        if "lider_riesgo" not in contexto["roles"]:
-            return {
-                "error": _error(
-                    "E-AUT-001",
-                    "la aprobación de una skill requiere el rol lider_riesgo",
-                    "interrupt_skill",
-                )
-            }
-        skill = state.get("skill", {})
-        payload = {
-            "tipo": "aprobacion_skill",
-            "skill": skill.get("nombre", _skill_path(skill).name)
-            if isinstance(skill, dict)
-            else _skill_path(skill).name,
-            "diff": skill.get("diff", {}) if isinstance(skill, dict) else {},
-            "version_propuesta": skill.get("version") if isinstance(skill, dict) else None,
-            "deck_ejemplo": skill.get("deck_ejemplo") if isinstance(skill, dict) else None,
-            "requiere_rol": "lider_riesgo",
-        }
-        decision = interrupt(payload)
-        if not isinstance(decision, dict) or not isinstance(decision.get("aprobado"), bool):
-            return {
-                "error": _error(
-                    "E-AUT-002",
-                    "la respuesta de aprobación de skill no tiene formato válido",
-                    "interrupt_skill",
-                )
-            }
-        actor = decision.get("analista_id")
-        if actor != contexto["user_id"]:
-            return {
-                "error": _error(
-                    "E-AUT-003",
-                    "analista_id no coincide con la identidad de la ejecución",
-                    "interrupt_skill",
-                )
-            }
-        return {
-            "aprobacion_skill": decision["aprobado"],
-            "auditoria_skill": {
-                "analista_id": actor,
-                "comentarios": decision.get("comentarios"),
-                "timestamp": decision.get("timestamp"),
-                "aprobado": decision["aprobado"],
-            },
-            "error": None,
-        }
-
-    def ruta_despues_skill(state: GraphState) -> str:
-        if state.get("error"):
-            return "error"
-        return "calcular_metricas" if state.get("aprobacion_skill") else "fin"
+            return "probar_skill"
+        return "validar_paquete"
 
     def calcular_metricas(state: GraphState) -> dict[str, Any]:
         try:
@@ -699,18 +628,7 @@ def construir_grafo(
             return {"error": _capturar_error(exc, "preparar_revision")}
 
     def interrupt_publicacion(state: GraphState, config: RunnableConfig) -> dict[str, Any]:
-        try:
-            contexto = obtener_run_contexto(config)
-        except Exception as exc:  # noqa: BLE001
-            return {"error": _capturar_error(exc, "interrupt_publicacion")}
-        if "analista" not in contexto["roles"]:
-            return {
-                "error": _error(
-                    "E-AUT-001",
-                    "la publicación requiere el rol analista",
-                    "interrupt_publicacion",
-                )
-            }
+        """Sin efectos secundarios (ADR-10). Revisa a quien decide después de reanudar."""
         payload = {
             "tipo": "aprobacion_publicacion",
             "ruta": state.get("ruta_pptx"),
@@ -728,11 +646,24 @@ def construir_grafo(
                     "interrupt_publicacion",
                 )
             }
-        if decision.get("analista_id") != contexto["user_id"]:
+        try:
+            contexto = obtener_run_contexto(config)
+            dueno = propietario(config)
+        except Exception as exc:  # noqa: BLE001
+            return {"error": _capturar_error(exc, "interrupt_publicacion")}
+        if "analista" not in contexto["roles"]:
+            return {
+                "error": _error(
+                    "E-AUT-001",
+                    "la publicación requiere el rol analista",
+                    "interrupt_publicacion",
+                )
+            }
+        if decision.get("analista_id") != contexto["user_id"] or contexto["user_id"] != dueno:
             return {
                 "error": _error(
                     "E-AUT-003",
-                    "analista_id no coincide con la identidad de la ejecución",
+                    "solo quien generó el archivo aprueba su publicación",
                     "interrupt_publicacion",
                 )
             }
@@ -740,12 +671,39 @@ def construir_grafo(
             "aprobado": decision["aprobado"],
             "auditoria_publicacion": {
                 "analista_id": decision.get("analista_id"),
+                "decision": decision.get("decision")
+                or ("aprobar" if decision["aprobado"] else "rechazar"),
                 "comentarios": decision.get("comentarios"),
                 "timestamp": decision.get("timestamp"),
                 "aprobado": decision["aprobado"],
             },
             "error": None,
         }
+
+    def registrar_decision_publicacion(state: GraphState, config: RunnableConfig) -> dict[str, Any]:
+        if dependencias.registrar_decision is None:
+            return {"error": None}
+        auditoria = state.get("auditoria_publicacion") or {}
+        hilo = (config.get("configurable") or {}).get("thread_id", "sin-hilo")
+        try:
+            dependencias.registrar_decision(
+                {
+                    "id": f"{hilo}:publicacion",
+                    "tipo": "aprobacion_publicacion",
+                    "decision": auditoria.get("decision"),
+                    "actor": auditoria.get("analista_id"),
+                    "agente": "presentaciones",
+                    "actuando_por": CUENTA_AGENTE,
+                    "propietario": propietario(config),
+                    "archivo": Path(str(state.get("ruta_pptx") or "")).name,
+                    "discrepancias": (state.get("verificacion") or {}).get("discrepancias"),
+                    "comentarios": auditoria.get("comentarios"),
+                    "timestamp": auditoria.get("timestamp"),
+                }
+            )
+            return {"error": None}
+        except Exception as exc:  # noqa: BLE001
+            return {"error": _capturar_error(exc, "registrar_decision_publicacion")}
 
     def ruta_publicacion(state: GraphState) -> str:
         if state.get("error"):
@@ -780,7 +738,16 @@ def construir_grafo(
 
     builder = StateGraph(GraphState)
     builder.add_node("validar_skill", validar_skill)
-    builder.add_node("interrupt_skill", interrupt_skill_node)
+    for nombre in (
+        "validar_paquete",
+        "proponer_skill",
+        "probar_skill",
+        "preparar_aprobacion_skill",
+        "interrupt_skill",
+        "registrar_decision_skill",
+        "promover_skill",
+    ):
+        builder.add_node(nombre, nodos_skill[nombre])
     builder.add_node("calcular_metricas", calcular_metricas)
     builder.add_node("planificar_graficas", lambda state: {})
     builder.add_node("generar_grafica", generar_grafica)
@@ -792,6 +759,7 @@ def construir_grafo(
     builder.add_node("preparar_reintento", preparar_reintento)
     builder.add_node("preparar_revision", preparar_revision)
     builder.add_node("interrupt_publicacion", interrupt_publicacion)
+    builder.add_node("registrar_decision_publicacion", registrar_decision_publicacion)
     builder.add_node("publicar", publicar)
     builder.add_node("convertir_pdf", convertir_pdf)
     builder.add_node("error", error_node)
@@ -801,16 +769,12 @@ def construir_grafo(
         "validar_skill",
         ruta_despues_validar,
         {
-            "interrupt_skill": "interrupt_skill",
-            "calcular_metricas": "calcular_metricas",
+            "probar_skill": "probar_skill",
+            "validar_paquete": "validar_paquete",
             "error": "error",
         },
     )
-    builder.add_conditional_edges(
-        "interrupt_skill",
-        ruta_despues_skill,
-        {"calcular_metricas": "calcular_metricas", "error": "error", "fin": END},
-    )
+
     def compuerta(origen: str, destino: str) -> None:
         builder.add_conditional_edges(
             origen,
@@ -818,6 +782,25 @@ def construir_grafo(
             {destino: destino, "error": "error"},
         )
 
+    builder.add_conditional_edges(
+        "validar_paquete",
+        nodos_skill["ruta_despues_paquete"],
+        {
+            "proponer_skill": "proponer_skill",
+            "calcular_metricas": "calcular_metricas",
+            "error": "error",
+        },
+    )
+    compuerta("proponer_skill", "probar_skill")
+    compuerta("probar_skill", "preparar_aprobacion_skill")
+    compuerta("preparar_aprobacion_skill", "interrupt_skill")
+    compuerta("interrupt_skill", "registrar_decision_skill")
+    builder.add_conditional_edges(
+        "registrar_decision_skill",
+        nodos_skill["ruta_despues_decision"],
+        {"promover_skill": "promover_skill", "error": "error", "fin": END},
+    )
+    compuerta("promover_skill", "calcular_metricas")
     compuerta("calcular_metricas", "planificar_graficas")
     builder.add_conditional_edges("planificar_graficas", _route_graficas)
     builder.add_node("revisar_graficas", lambda state: {})
@@ -840,8 +823,9 @@ def construir_grafo(
     )
     builder.add_edge("preparar_reintento", "planificar_redaccion")
     compuerta("preparar_revision", "interrupt_publicacion")
+    compuerta("interrupt_publicacion", "registrar_decision_publicacion")
     builder.add_conditional_edges(
-        "interrupt_publicacion",
+        "registrar_decision_publicacion",
         ruta_publicacion,
         {"publicar": "publicar", "error": "error", "fin": END},
     )

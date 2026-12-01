@@ -9,17 +9,23 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from basecards.herramientas.paquete import paquete_validar
 from basecards.herramientas.skills import (
+    GitVersionador,
     SkillError,
     clasificar_cambio,
+    etiqueta_skill,
     siguiente_version,
     skill_mas_parecida,
+    skill_probar,
+    skill_promover,
     skill_proponer_borrador,
+    skill_revertir,
     skill_validar,
     skills_listar,
 )
@@ -230,3 +236,135 @@ def test_skill_mas_parecida(catalogo) -> None:
         NOMBRE,
         "rentabilidad",
     }
+
+
+# ---------------------------------------------------------------------------
+# Pruebas de la skill, promoción y reversión (RB-08), en un repo git temporal
+# ---------------------------------------------------------------------------
+
+
+def _git(repo: Path, *argumentos: str) -> str:
+    proceso = subprocess.run(
+        ["git", "-C", str(repo), *argumentos], capture_output=True, text=True, check=True
+    )
+    return proceso.stdout.strip()
+
+
+@pytest.fixture
+def repo(catalogo: Path) -> Path:
+    """Repo git temporal con el catálogo y la etiqueta de la versión vigente."""
+    if shutil.which("git") is None:
+        pytest.skip("git no está instalado")
+    raiz = catalogo.parent
+    _git(raiz, "init", "--quiet")
+    _git(raiz, "config", "user.name", "Pruebas Base Cards")
+    _git(raiz, "config", "user.email", "pruebas@basecards.invalid")
+    _git(raiz, "config", "commit.gpgsign", "false")
+    _git(raiz, "add", "skills")
+    _git(raiz, "commit", "--quiet", "-m", "skills iniciales")
+    version = _version(catalogo / "aprobadas" / NOMBRE)
+    _git(raiz, "tag", "--annotate", etiqueta_skill(NOMBRE, version), "-m", "inicial")
+    return raiz
+
+
+def _proponer(catalogo: Path) -> Path:
+    borrador = skill_proponer_borrador(
+        NOMBRE,
+        "ana",
+        motivo="Producto nuevo en el corte",
+        categorias_nuevas={"PRODUCT": ["Tarjeta Nueva"]},
+        raiz=catalogo,
+    )
+    return Path(borrador.ruta)
+
+
+def test_promover_mueve_versiona_y_etiqueta(catalogo, repo) -> None:
+    anterior = _version(catalogo / "aprobadas" / NOMBRE)
+    borrador = _proponer(catalogo)
+    (repo / "ajeno.txt").write_text("cambio de otra persona", encoding="utf-8")
+
+    promocion = skill_promover(borrador, "lider1", raiz=catalogo)
+
+    aprobada = catalogo / "aprobadas" / NOMBRE
+    assert promocion.version == siguiente_version(anterior, "menor") == _version(aprobada)
+    assert not borrador.exists()
+    assert skill_validar(aprobada, raiz=catalogo).valido
+    metadata = json.loads((aprobada / "metadata.json").read_text(encoding="utf-8"))
+    assert (metadata["aprobador"], metadata["autor"]) == ("lider1", "ana")
+    assert metadata["hash_contenido"] == promocion.hash_contenido
+    assert promocion.etiqueta == f"skill/{NOMBRE}@{promocion.version}"
+    assert _git(repo, "tag", "--list", promocion.etiqueta) == promocion.etiqueta
+    assert _git(repo, "rev-list", "-n", "1", promocion.etiqueta) == promocion.commit
+    assert (
+        _git(repo, "log", "-1", "--format=%s")
+        == f"feat(skills): aprobar {NOMBRE}@{promocion.version}"
+    )
+    assert "Co-Authored-By" not in _git(repo, "log", "-1", "--format=%B")
+    cambiados = _git(repo, "show", "--name-only", "--format=", "HEAD").splitlines()
+    assert cambiados and all(c.startswith(f"skills/aprobadas/{NOMBRE}/") for c in cambiados)
+    assert "ajeno.txt" in _git(repo, "status", "--porcelain")
+
+
+def test_promover_dos_veces_no_duplica(catalogo, repo) -> None:
+    borrador = _proponer(catalogo)
+    primera = skill_promover(borrador, "lider1", raiz=catalogo)
+    commits = _git(repo, "rev-list", "--count", "HEAD")
+
+    segunda = skill_promover(borrador, "lider1", raiz=catalogo)
+
+    assert segunda.ya_promovida and segunda.version == primera.version
+    assert _git(repo, "rev-list", "--count", "HEAD") == commits
+
+
+def test_quien_propone_no_aprueba(catalogo, repo) -> None:
+    with pytest.raises(SkillError) as exc:
+        skill_promover(_proponer(catalogo), "ana", raiz=catalogo)
+    assert exc.value.codigo == "E-SKL-074"
+
+
+def test_borrador_invalido_no_se_promueve(catalogo, repo) -> None:
+    borrador = _proponer(catalogo)
+    antes = huella(catalogo / "aprobadas")
+    (borrador / "metrics.yaml").write_text("metricas: {}\n", encoding="utf-8")
+
+    with pytest.raises(SkillError) as exc:
+        skill_promover(borrador, "lider1", raiz=catalogo)
+    assert exc.value.codigo == "E-SKL-073"
+    assert huella(catalogo / "aprobadas") == antes
+
+
+def test_si_git_falla_se_restaura_la_version_anterior(catalogo, repo) -> None:
+    class GitRoto(GitVersionador):
+        def confirmar(self, ruta, mensaje, etiqueta):
+            raise SkillError("E-SKL-075", "git no respondió")
+
+    borrador = _proponer(catalogo)
+    antes = huella(catalogo / "aprobadas")
+
+    with pytest.raises(SkillError):
+        skill_promover(borrador, "lider1", raiz=catalogo, versionador=GitRoto(repo))
+    assert huella(catalogo / "aprobadas") == antes
+    assert borrador.is_dir()
+
+
+def test_revertir_vuelve_a_la_etiqueta_anterior(catalogo, repo) -> None:
+    aprobada = catalogo / "aprobadas" / NOMBRE
+    anterior = _version(aprobada)
+    original = huella(aprobada)
+    skill_promover(_proponer(catalogo), "lider1", raiz=catalogo)
+
+    commit = skill_revertir(NOMBRE, anterior, motivo="El producto se dio de baja", raiz=catalogo)
+
+    assert _version(aprobada) == anterior
+    assert huella(aprobada) == original
+    assert _git(repo, "rev-parse", "HEAD") == commit
+    assert _git(repo, "log", "-1", "--format=%s").startswith("revert(skills)")
+    with pytest.raises(SkillError):
+        skill_revertir(NOMBRE, "9.9.9", motivo="x", raiz=catalogo)
+
+
+def test_skillctl_test_corre_las_pruebas_de_la_skill(catalogo, tmp_path) -> None:
+    assert skill_probar(_proponer(catalogo)).ok
+    vacia = tmp_path / "sin-pruebas"
+    vacia.mkdir()
+    assert skill_probar(vacia).codigo == 4

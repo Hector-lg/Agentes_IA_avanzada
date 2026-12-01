@@ -18,11 +18,12 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import uuid
 from datetime import date
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 import jsonschema
 import yaml
@@ -1643,6 +1644,257 @@ def skill_proponer_borrador(
 
 
 # ---------------------------------------------------------------------------
+# Pruebas, promoción y reversión (RB-08)
+# ---------------------------------------------------------------------------
+
+
+class ResultadoPrueba(BaseModel):
+    """Salida de ``skillctl test``: código y las últimas líneas de pytest."""
+
+    codigo: int
+    salida: str = ""
+
+    @property
+    def ok(self) -> bool:
+        return self.codigo == 0
+
+
+def skill_probar(ruta: Path, *, timeout_s: float = 300) -> ResultadoPrueba:
+    """``skillctl test``: corre las pruebas de ``<skill>/tests`` con pytest.
+
+    Sin carpeta ``tests/`` no hay nada que probar y el resultado es un error: una skill que se
+    va a aprobar debe traer pruebas (Manual §4.9.3, paso 7).
+    """
+    ruta = Path(ruta).expanduser().resolve()
+    pruebas = ruta / "tests"
+    if not pruebas.is_dir():
+        return ResultadoPrueba(codigo=4, salida=f"falta la carpeta {pruebas.name}/")
+    try:
+        proceso = subprocess.run(
+            [sys.executable, "-m", "pytest", str(pruebas), "-q", "-p", "no:cacheprovider"],
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return ResultadoPrueba(codigo=124, salida=f"las pruebas excedieron {timeout_s:g} s")
+    salida = (proceso.stdout or "") + (proceso.stderr or "")
+    return ResultadoPrueba(codigo=proceso.returncode, salida=salida[-4000:])
+
+
+class Versionador(Protocol):
+    """Guarda en el control de versiones la carpeta de una skill aprobada."""
+
+    def etiqueta_existe(self, etiqueta: str) -> bool: ...
+
+    def confirmar(self, ruta: Path, mensaje: str, etiqueta: str | None) -> str: ...
+
+    def restaurar(self, ruta: Path, etiqueta: str) -> None: ...
+
+
+class GitVersionador:
+    """Commit y etiqueta con ``git``, solo sobre la carpeta de la skill.
+
+    ``git commit --only`` deja fuera cualquier otro cambio del árbol de trabajo: aprobar una
+    skill nunca se lleva archivos ajenos. El commit usa la identidad configurada en el repo.
+    """
+
+    def __init__(self, repo: Path, *, git: str = "git") -> None:
+        self.repo = Path(repo).resolve()
+        self.git = git
+
+    @classmethod
+    def desde(cls, ruta: Path) -> GitVersionador:
+        proceso = subprocess.run(
+            ["git", "-C", str(ruta), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proceso.returncode != 0:
+            raise SkillError("E-SKL-075", f"{ruta} no está en un repositorio git")
+        return cls(Path(proceso.stdout.strip()))
+
+    def _git(self, *argumentos: str) -> str:
+        proceso = subprocess.run(
+            [self.git, "-C", str(self.repo), *argumentos],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proceso.returncode != 0:
+            detalle = (proceso.stderr or proceso.stdout).strip()[:500]
+            raise SkillError("E-SKL-075", f"git {argumentos[0]} falló: {detalle}")
+        return proceso.stdout.strip()
+
+    def _relativa(self, ruta: Path) -> str:
+        return Path(ruta).resolve().relative_to(self.repo).as_posix()
+
+    def etiqueta_existe(self, etiqueta: str) -> bool:
+        return bool(self._git("tag", "--list", etiqueta))
+
+    def confirmar(self, ruta: Path, mensaje: str, etiqueta: str | None) -> str:
+        relativa = self._relativa(ruta)
+        self._git("add", "--all", "--", relativa)
+        self._git("commit", "--only", "--quiet", "-m", mensaje, "--", relativa)
+        if etiqueta:
+            self._git("tag", "--annotate", etiqueta, "-m", mensaje.splitlines()[0])
+        return self._git("rev-parse", "HEAD")
+
+    def restaurar(self, ruta: Path, etiqueta: str) -> None:
+        relativa = self._relativa(ruta)
+        shutil.rmtree(ruta, ignore_errors=True)
+        self._git("checkout", etiqueta, "--", relativa)
+
+
+class PromocionSkill(BaseModel):
+    """Resultado de ``skill_promover``."""
+
+    nombre: str
+    version: str
+    ruta: str
+    etiqueta: str
+    commit: str | None
+    hash_contenido: str
+    aprobador: str
+    ya_promovida: bool = False
+
+
+def etiqueta_skill(nombre: str, version: str) -> str:
+    return f"skill/{nombre}@{version}"
+
+
+def _version_tupla(version: str) -> tuple[int, int, int]:
+    mayor, menor, parche = (int(parte) for parte in version.split("."))
+    return mayor, menor, parche
+
+
+def skill_promover(
+    borrador: Path,
+    aprobador: str,
+    *,
+    raiz: Path | None = None,
+    versionador: Versionador | None = None,
+    hoy: date | None = None,
+    permitir_autor: bool = False,
+) -> PromocionSkill:
+    """Mueve el borrador aprobado a ``aprobadas/<nombre>/`` y lo versiona (RB-08).
+
+    Escribe aprobador y fecha en ``metadata.json``, recalcula ``hash_contenido``, hace un
+    commit solo con la carpeta de la skill y la etiqueta ``skill/<nombre>@<versión>``.
+
+    Es idempotente: si la versión ya está aprobada con el mismo contenido, no vuelve a
+    mover ni a etiquetar (la reanudación del grafo no duplica efectos). Si git falla, la
+    versión aprobada anterior se restaura.
+    """
+    raiz_base = raiz_skills(raiz)
+    ruta = Path(borrador).expanduser().resolve()
+    nombre, version = _nombre_logico(ruta)
+    if version is None or not _dentro_de(ruta, raiz_base / "borradores"):
+        raise SkillError("E-SKL-060", f"{ruta} no es un borrador de {raiz_base / 'borradores'}")
+    _validar_usuario(aprobador)
+    destino = raiz_base / "aprobadas" / nombre
+    etiqueta = etiqueta_skill(nombre, version)
+    versionador = versionador or GitVersionador.desde(raiz_base)
+
+    if not ruta.is_dir():
+        if destino.is_dir() and _cargar_metadata(destino).version == version:
+            metadata = _cargar_metadata(destino)
+            return PromocionSkill(
+                nombre=nombre,
+                version=version,
+                ruta=str(destino),
+                etiqueta=etiqueta,
+                commit=None,
+                hash_contenido=metadata.hash_contenido,
+                aprobador=metadata.aprobador,
+                ya_promovida=True,
+            )
+        raise SkillError("E-SKL-001", f"no existe el borrador {ruta}")
+
+    metadata = _cargar_metadata(ruta)
+    if metadata.autor == aprobador and not permitir_autor:
+        raise SkillError("E-SKL-074", "quien propuso la skill no puede aprobarla (S-09)")
+    validacion = skill_validar(ruta, raiz=raiz_base)
+    if not validacion.valido:
+        raise SkillError(
+            "E-SKL-073", f"el borrador no valida: {[h.codigo for h in validacion.errores]}"
+        )
+    if destino.is_dir():
+        vigente = _cargar_metadata(destino).version
+        if _version_tupla(version) <= _version_tupla(vigente):
+            raise SkillError(
+                "E-SKL-072",
+                f"la versión {version} no es mayor que la aprobada {vigente}; vuelve a proponer",
+            )
+    if versionador.etiqueta_existe(etiqueta):
+        raise SkillError("E-SKL-072", f"la etiqueta {etiqueta} ya existe")
+
+    _actualizar_metadata(
+        ruta,
+        version=version,
+        autor=metadata.autor,
+        aprobador=aprobador,
+        cambios=metadata.cambios,
+        fecha=hoy or date.today(),
+    )
+    respaldo = destino.with_name(f".{nombre}-respaldo-{uuid.uuid4().hex[:8]}")
+    if destino.is_dir():
+        destino.rename(respaldo)
+    ruta.rename(destino)
+    mensaje = (
+        f"feat(skills): aprobar {nombre}@{version}\n\n"
+        f"Aprobó {aprobador} (lider_riesgo). Propuso {metadata.autor}.\n"
+        f"Motivo: {metadata.cambios}"
+    )
+    try:
+        commit = versionador.confirmar(destino, mensaje, etiqueta)
+    except BaseException:
+        destino.rename(ruta)
+        if respaldo.is_dir():
+            respaldo.rename(destino)
+        raise
+    shutil.rmtree(respaldo, ignore_errors=True)
+    return PromocionSkill(
+        nombre=nombre,
+        version=version,
+        ruta=str(destino),
+        etiqueta=etiqueta,
+        commit=commit,
+        hash_contenido=_cargar_metadata(destino).hash_contenido,
+        aprobador=aprobador,
+    )
+
+
+def skill_revertir(
+    nombre: str,
+    version: str,
+    *,
+    motivo: str,
+    raiz: Path | None = None,
+    versionador: Versionador | None = None,
+) -> str:
+    """Vuelve ``aprobadas/<nombre>/`` a la etiqueta ``skill/<nombre>@<versión>`` (RB-08).
+
+    La reversión es un commit nuevo; el historial y las etiquetas no se reescriben.
+    """
+    raiz_base = raiz_skills(raiz)
+    _validar_nombre(nombre)
+    if not VERSION_RE.fullmatch(version):
+        raise SkillError("E-SKL-053", f"versión inválida '{version}'")
+    versionador = versionador or GitVersionador.desde(raiz_base)
+    etiqueta = etiqueta_skill(nombre, version)
+    if not versionador.etiqueta_existe(etiqueta):
+        raise SkillError("E-SKL-076", f"no existe la etiqueta {etiqueta}")
+    destino = raiz_base / "aprobadas" / nombre
+    versionador.restaurar(destino, etiqueta)
+    return versionador.confirmar(
+        destino, f"revert(skills): volver {nombre} a {version}\n\n{motivo}", None
+    )
+
+
+# ---------------------------------------------------------------------------
 # CLI (compatible con skillctl validate del sandbox)
 # ---------------------------------------------------------------------------
 
@@ -1657,6 +1909,9 @@ def main(argv: list[str] | None = None) -> int:
     validar = subcomandos.add_parser("validate", help="Valida una skill")
     validar.add_argument("ruta", type=Path)
 
+    probar = subcomandos.add_parser("test", help="Corre las pruebas de la skill (tests/)")
+    probar.add_argument("ruta", type=Path)
+
     listar = subcomandos.add_parser("list", help="Lista skills aprobadas")
     listar.add_argument("--raiz", type=Path, default=None)
     listar.add_argument("--json", action="store_true")
@@ -1667,6 +1922,11 @@ def main(argv: list[str] | None = None) -> int:
         resultado = skill_validar(args.ruta)
         print(resultado.resumen())
         return 0 if resultado.valido else 1
+
+    if args.comando == "test":
+        prueba = skill_probar(args.ruta)
+        print(prueba.salida)
+        return prueba.codigo
 
     resumenes = skills_listar(args.raiz)
     if args.json:

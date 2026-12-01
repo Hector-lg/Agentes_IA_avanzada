@@ -38,6 +38,7 @@ from basecards.herramientas.skills import GraficasDoc
 ROOT = Path(__file__).resolve().parents[3]
 BRANDING_RUTA = ROOT / "config" / "branding" / "banamex.yaml"
 PLANTILLA_FALLBACK = ROOT / "config" / "branding" / "template_banamex.pptx"
+LOGO_RUTA = ROOT / "config" / "branding" / "assets" / "banamex.png"
 
 LAYOUTS_REQUERIDOS = ("Portada", "Titulo_y_Grafica", "Dos_Columnas", "Tabla", "Cierre")
 
@@ -502,6 +503,26 @@ def _area_margenes(prs: Presentation, branding: Mapping[str, Any]) -> tuple[int,
     return int(izquierda), int(superior), int(ancho), int(alto)
 
 
+def _insertar_logo(slide: Any, prs: Presentation) -> None:
+    """Coloca el logo institucional en la esquina superior derecha."""
+    if not LOGO_RUTA.is_file():
+        raise PptxError("E-PPT-002", f"falta el logo institucional {LOGO_RUTA}", "branding")
+    ancho = Inches(1.7)
+    margen = Inches(0.35)
+    try:
+        imagen = slide.shapes.add_picture(
+            str(LOGO_RUTA),
+            int(prs.slide_width - margen - ancho),
+            Inches(0.18),
+            width=ancho,
+        )
+    except Exception as exc:
+        raise PptxError(
+            "E-PPT-002", f"no se pudo insertar el logo {LOGO_RUTA}: {exc}", "branding"
+        ) from exc
+    imagen.name = "Logo Banamex"
+
+
 def _pie_fuente(
     slide: Any,
     prs: Presentation,
@@ -781,7 +802,13 @@ def _insertar_tabla(
         parrafo.text = _texto_celda(columna, None, metricas)
         parrafo.alignment = PP_ALIGN.LEFT
         for run in parrafo.runs:
-            _aplicar_fuente(run, branding, branding.get("tipografia", {}).get("tamano_tabla", 9), "fondo", negrita=True)
+            _aplicar_fuente(
+                run,
+                branding,
+                branding.get("tipografia", {}).get("tamano_tabla", 9),
+                "fondo",
+                negrita=True,
+            )
 
     for indice_fila, fila in enumerate(filas, start=1):
         tabla.rows[indice_fila].height = alto_fila
@@ -800,7 +827,9 @@ def _insertar_tabla(
             parrafo.text = _texto_celda(valor, formato, metricas)
             parrafo.alignment = PP_ALIGN.RIGHT if isinstance(valor, (int, float)) else PP_ALIGN.LEFT
             for run in parrafo.runs:
-                _aplicar_fuente(run, branding, branding.get("tipografia", {}).get("tamano_tabla", 9), "texto")
+                _aplicar_fuente(
+                    run, branding, branding.get("tipografia", {}).get("tamano_tabla", 9), "texto"
+                )
 
 
 # ---------------------------------------------------------------------------
@@ -1236,9 +1265,7 @@ def pptx_ensamblar(
         else:
             definicion = definiciones.get(seccion.clave)
             if definicion is None:
-                raise PptxError(
-                    "E-PPT-040", f"la gráfica {seccion.clave!r} no está en charts.yaml"
-                )
+                raise PptxError("E-PPT-040", f"la gráfica {seccion.clave!r} no está en charts.yaml")
             es_tabla = definicion.get("tipo") == "tabla"
             crear, fuentes = (_crear_tabla, tablas) if es_tabla else (_crear_grafica, graficas)
             crear(
@@ -1253,6 +1280,9 @@ def pptx_ensamblar(
                 metricas,
                 corte,
             )
+
+    for slide in prs.slides:
+        _insertar_logo(slide, prs)
 
     _sustituir_en_presentacion(prs, metricas)
     _verificar_sin_marcadores(prs)

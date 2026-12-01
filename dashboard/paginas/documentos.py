@@ -79,6 +79,8 @@ if "analista" in usuario.roles:
                 "plantilla": "Texto de prueba (sin LLM)",
             }.get,
             horizontal=True,
+            # En modo local se abre con el texto de prueba para no llamar al LLM sin querer.
+            index=1 if sesion.sin_login() else 0,
             help="El texto de prueba sirve para revisar el flujo sin Ollama; no es un análisis.",
         )
         if st.form_submit_button("Generar", type="primary", icon=":material/slideshow:"):
@@ -108,7 +110,12 @@ elegido = st.session_state.get("trabajo")
 indice = ids.index(elegido) if elegido in ids else 0
 por_id = {t["id"]: t for t in trabajos}
 seleccion = st.selectbox(
-    "Trabajo", ids, index=indice, format_func=lambda i: etiqueta(por_id[i]), key="selector"
+    "Trabajo",
+    ids,
+    index=indice,
+    format_func=lambda i: etiqueta(por_id[i]),
+    # La clave cambia con los estados para que la etiqueta no quede vieja tras el refresco.
+    key="selector-" + "".join(t["estado"][:2] for t in trabajos),
 )
 st.session_state["trabajo"] = seleccion
 trabajo = llamar(backend.obtener, seleccion)

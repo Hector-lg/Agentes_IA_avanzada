@@ -32,3 +32,14 @@ Sin hallazgos K-01/R: sigue a tickets con hallazgos de esquema si aplica.
 Default en `config/predicciones.yaml`: `fuente: parquet` →
 `data/predicciones/{corte}/predicciones.parquet`. Override: `fuente="mock"` o
 `fuente="postgres"`. Adapter: `soporte.predicciones.real`.
+
+## Portal (E4 Tickets)
+
+Misma integración que Documentos (E6): barra por etapa en `dashboard/app.py`,
+página `dashboard/paginas/tickets.py`, lógica en `basecards.portal.soporte_vista`.
+
+```bash
+PORTAL_SIN_LOGIN=1 python -m basecards.portal
+```
+
+Abre **`E4` Tickets** → generar tickets → feedback.

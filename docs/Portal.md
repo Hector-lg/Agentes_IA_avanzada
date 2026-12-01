@@ -62,7 +62,7 @@ Cada usuario ve solo las páginas de sus roles (tabla RBAC del Manual §3.4, en
 
 | Página | analista, dueno_datos, lider_riesgo, admin | auditor | sin rol de la plataforma |
 |---|---|---|---|
-| Inicio | sí | sí | — |
+| Inicio e Ingesta | sí | sí | — |
 | Tableros del MPDC | sí | — | — |
 
 Un usuario sin ningún rol de la plataforma (por ejemplo, una cuenta de servicio) ve "Sin acceso".
@@ -74,11 +74,16 @@ la sesión de Keycloak.
 
 ## Páginas
 
-| Sección | Página | Qué muestra | Fuente |
+La barra lateral tiene una entrada por etapa del flujo (E0 a E7), como en el diseño del equipo.
+Las páginas que todavía no existen aparecen atenuadas, con la marca "pronto".
+
+| Etapa | Página | Qué muestra | Fuente |
 |---|---|---|---|
-| Plataforma | Inicio | Estado del corte E1 → E2 → E3 y de los servicios | `basecards.portal.estado` |
-| MPDC | Curvas de vintage | Curva observada contra la esperada y cohortes fuera de la banda | `basecards.modelo.consultas` |
-| MPDC | Riesgo × rentabilidad | Mapa de estrategias, ranking y calidad del modelo | `basecards.modelo.consultas` |
+| E0 | Inicio | Estado del corte E1 → E2 → E3 y de los servicios | `basecards.portal.estado` |
+| E1 | Ingesta | Archivo, esquema y huellas del corte, y los hallazgos de la validación | `basecards.portal.resumen` |
+| E2 | Curvas de vintage | Curva observada contra la esperada y cohortes fuera de la banda | `basecards.modelo.consultas` |
+| E2 | Riesgo × rentabilidad | Mapa de estrategias, ranking y calidad del modelo | `basecards.modelo.consultas` |
+| E4–E7 | Tickets, Chat y copiloto, Documentos, Auditoría | Pronto | — |
 
 **Inicio.** Una tarjeta por etapa, con su estado (Listo, Revisar o Pendiente). Si una etapa falta,
 la tarjeta muestra el comando que la completa.
@@ -96,10 +101,29 @@ En **Servicios** el inicio consulta `/health` de la plataforma (Postgres, Redis,
 y `/salud` del MPDC, que no piden JWT. **Tu sesión** confirma que la API acepta el token del usuario
 (`GET /modelo`, que sí lo pide). Si la API no responde, dice cómo levantarla.
 
+## Diseño
+
+El portal usa la identidad visual de Banamex, tomada de banamex.com y de la App Banamex:
+
+- **Colores.** La barra lateral y los títulos van en verde azulado (`#003746`). La acción principal
+  es un botón píldora rojo (`#FF1B44`) y los enlaces van en agua (`#008294`). Las tarjetas son
+  blancas, con esquinas de 16 px, sobre un fondo verde agua muy claro.
+- **Chips e insignias.** Usan los tonos secundarios de la marca (menta, durazno, rosa, cielo y
+  lila), todos con contraste AA.
+- **Tipografía.** Banamex Text y Banamex Display donde estén instaladas; si no, Segoe UI, Roboto
+  o Arial. El portal no descarga fuentes (corre on-prem).
+
+`dashboard/.streamlit/config.toml` pone el tema de Streamlit: botones, entradas, barra lateral y
+colores de las gráficas. Streamlit lo lee junto a `dashboard/app.py`, con `streamlit run` o con
+`python -m basecards.portal`. `basecards.portal.tema` agrega el CSS y arma las piezas HTML que el
+tema no cubre (tarjetas, chips, insignias y navegación). Todo texto que llega de los datos pasa por
+`html.escape`. Para cambiar un color se tocan los dos archivos; `tests/portal/test_tema.py` revisa
+que coincidan.
+
 ## Lo que sigue
 
-Cada punto es un PR chico desde main:
+Cada punto es un PR chico desde main y ocupa su lugar en la barra lateral:
 
-1. Hallazgos del Agente de Soporte y la bandeja "Mis tickets", con feedback útil / no útil.
-2. Chat con el Copiloto y la bandeja de aprobaciones.
-3. Presentaciones generadas, para descargarlas.
+1. **E4 Tickets.** La bandeja "Mis tickets" del Agente de Soporte, con feedback útil / no útil.
+2. **E5 Chat y copiloto.** El chat con el Copiloto y la bandeja de aprobaciones.
+3. **E6 Documentos y E7 Auditoría.** Las presentaciones generadas, para descargarlas, y la bitácora.

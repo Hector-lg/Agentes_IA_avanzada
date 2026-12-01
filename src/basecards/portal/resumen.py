@@ -112,6 +112,16 @@ def publicado_e1(
     return _leer(carpeta / NOMBRE_MANIFIESTO), _leer(carpeta / NOMBRE_HALLAZGOS)
 
 
+def alerta_e1(corte: int | None = None, dir_cortes: str | Path | None = None) -> bool:
+    """¿La validación E1 del corte tiene hallazgos críticos o altos? (punto rojo del menú)."""
+    corte = corte or int(os.environ.get("FECHA_CORTE") or 0)
+    corte = corte or (estado.cortes_disponibles(dir_cortes) or [0])[0]
+    if not corte:
+        return False
+    _, validacion = publicado_e1(corte, dir_cortes)
+    return any(h.get("severidad") in GRAVES for h in (validacion or {}).get("hallazgos") or [])
+
+
 def resumen(
     corte: int,
     *,

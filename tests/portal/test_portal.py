@@ -64,12 +64,8 @@ def _enlaces(at: AppTest) -> list[str]:
     return [e.proto.label for e in at.get("page_link")]
 
 
-NAV_TABLEROS = [
-    "`E0` Inicio",
-    "`E1` Ingesta",
-    "`E2` Curvas de vintage",
-    "`E2` Riesgo × rentabilidad",
-]
+NAV_TABLEROS = ["`E0` Inicio", "`E1` Ingesta", "Curvas de vintage", "Riesgo × rentabilidad"]
+GRUPO_E2 = "<code>E2</code><b>Modelo MPDC</b></div>"
 
 
 def test_sin_entrar_solo_ofrece_el_login(portal):
@@ -111,12 +107,16 @@ def test_inicio_con_el_diseno_del_equipo(portal):
     assert not at.info
 
 
-def test_la_barra_marca_las_paginas_que_faltan(portal):
+def test_menu_por_etapa_con_grupo_y_paginas_que_faltan(portal):
     portal.user = claims("analista")
-    html = _html(portal.run())
+    at = portal.run()
+    html = _html(at)
     assert "<b>IA · Base Cards</b>" in html
+    assert f'<div class="bc-grupo">{GRUPO_E2}' in html  # cerrado: estamos en el inicio
     for etapa, titulo in (("E4", "Tickets"), ("E5", "Chat y copiloto"), ("E7", "Auditoría")):
         assert f"<code>{etapa}</code>{titulo}<small>pronto</small>" in html
+    at.switch_page("paginas/mpdc_vintage.py").run()
+    assert f'<div class="bc-grupo bc-abierta">{GRUPO_E2}' in _html(at)
 
 
 def test_usuario_en_la_barra_y_token_a_la_api(portal):

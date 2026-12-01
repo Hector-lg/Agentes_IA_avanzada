@@ -62,7 +62,7 @@ Cada usuario ve solo las páginas de sus roles (tabla RBAC del Manual §3.4, en
 
 | Página | analista, dueno_datos, lider_riesgo, admin | auditor | sin rol de la plataforma |
 |---|---|---|---|
-| Inicio | sí | sí | — |
+| Inicio e Ingesta | sí | sí | — |
 | Tableros del MPDC | sí | — | — |
 
 Un usuario sin ningún rol de la plataforma (por ejemplo, una cuenta de servicio) ve "Sin acceso".
@@ -74,32 +74,59 @@ la sesión de Keycloak.
 
 ## Páginas
 
-| Sección | Página | Qué muestra | Fuente |
+La barra lateral tiene una entrada por etapa del flujo (E0 a E7), como en el diseño del equipo.
+Las páginas que todavía no existen aparecen atenuadas, con la marca "pronto".
+
+| Etapa | Página | Qué muestra | Fuente |
 |---|---|---|---|
-| Plataforma | Inicio | Estado del corte E1 → E2 → E3 y de los servicios | `basecards.portal.estado` |
-| MPDC | Curvas de vintage | Curva observada contra la esperada y cohortes fuera de la banda | `basecards.modelo.consultas` |
-| MPDC | Riesgo × rentabilidad | Mapa de estrategias, ranking y calidad del modelo | `basecards.modelo.consultas` |
+| E0 | Inicio | Dictamen del corte, indicadores, pipeline, pendientes, actividad y servicios | `basecards.portal.resumen` |
+| E1 | Ingesta | Archivo, esquema y huellas del corte, y los hallazgos de la validación | `basecards.portal.resumen` |
+| E2 | Curvas de vintage | Curva observada contra la esperada y cohortes fuera de la banda | `basecards.modelo.consultas` |
+| E2 | Riesgo × rentabilidad | Mapa de estrategias, ranking y calidad del modelo | `basecards.modelo.consultas` |
+| E4–E7 | Tickets, Chat y copiloto, Documentos, Auditoría | Pronto | — |
 
-**Inicio.** Una tarjeta por etapa, con su estado (Listo, Revisar o Pendiente). Si una etapa falta,
-la tarjeta muestra el comando que la completa.
+**Inicio.** Sigue el diseño del equipo, de arriba abajo:
 
-- **E1:** filas del corte, dictamen y hallazgos de la validación, de `manifest.json` y
-  `hallazgos_e1.json`.
-- **E2:** predicciones publicadas, el modelo que puntuó y el % fuera de la banda en las filas
-  nuevas, del evento `predicciones_listas`. Si el champion cambió después del scoring, pide volver
-  a puntuar.
-- **E3:** hallazgos K-01 del Agente de Soporte (`comparar_curva_esperada` del Integrante 2) sobre
-  `predicciones.parquet`. Con el corte real tarda ~1.5 s y da 24 hallazgos (1 crítica, 2 alta y
-  21 media).
+- **Dictamen del corte.** Es el de la validación E1 (apto o no apto para reportes), con los
+  hallazgos graves (críticos o altos) de E1 y K-01. Sus botones llevan a la ingesta y a las curvas.
+- **Indicadores.** Son cuatro: filas ingeridas, reglas con hallazgos (de las 29 de E1, sin contar
+  N-01), cohortes fuera del intervalo (K-01) y predicciones del MPDC.
+- **Pipeline de este corte.** Cada etapa dice quién la hace (código, ML, LLM o persona), su estado
+  y cuánto tardó. E3 queda completa al correr K-01; lo grave pasa a E7, revisión humana. E4 sigue
+  pendiente hasta que el Agente de Soporte publique sus tickets.
+- **Requiere tu atención.** Lista las etapas por correr, con su comando, y los hallazgos graves de
+  E1 y K-01, del más grave al menos.
+- **Actividad reciente.** Lo que publicó cada etapa (ingesta, validación, champion y scoring), con
+  la huella SHA-256 del archivo.
+- **Servicios.** `/health` de la plataforma y `/salud` del MPDC, que no piden JWT. **Tu sesión**
+  confirma que la API acepta el token del usuario (`GET /modelo`, que sí lo pide).
 
-En **Servicios** el inicio consulta `/health` de la plataforma (Postgres, Redis, Ollama y MLflow)
-y `/salud` del MPDC, que no piden JWT. **Tu sesión** confirma que la API acepta el token del usuario
-(`GET /modelo`, que sí lo pide). Si la API no responde, dice cómo levantarla.
+Con el corte real, K-01 tarda ~0.2 s y da 24 hallazgos (1 crítica, 2 alta y 21 media). Si el
+nombre del CSV dice "sintetica", el inicio lo marca con el chip **Datos sintéticos**.
+
+## Diseño
+
+El portal usa la identidad visual de Banamex, tomada de banamex.com y de la App Banamex:
+
+- **Colores.** La barra lateral y los títulos van en verde azulado (`#003746`). La acción principal
+  es un botón píldora rojo (`#FF1B44`) y los enlaces van en agua (`#008294`). Las tarjetas son
+  blancas, con esquinas de 16 px, sobre un fondo verde agua muy claro.
+- **Chips e insignias.** Usan los tonos secundarios de la marca (menta, durazno, rosa, cielo y
+  lila), todos con contraste AA.
+- **Tipografía.** Banamex Text y Banamex Display donde estén instaladas; si no, Segoe UI, Roboto
+  o Arial. El portal no descarga fuentes (corre on-prem).
+
+`dashboard/.streamlit/config.toml` pone el tema de Streamlit: botones, entradas, barra lateral y
+colores de las gráficas. Streamlit lo lee junto a `dashboard/app.py`, con `streamlit run` o con
+`python -m basecards.portal`. `basecards.portal.tema` agrega el CSS y arma las piezas HTML que el
+tema no cubre (tarjetas, chips, insignias y navegación). Todo texto que llega de los datos pasa por
+`html.escape`. Para cambiar un color se tocan los dos archivos; `tests/portal/test_tema.py` revisa
+que coincidan.
 
 ## Lo que sigue
 
-Cada punto es un PR chico desde main:
+Cada punto es un PR chico desde main y ocupa su lugar en la barra lateral:
 
-1. Hallazgos del Agente de Soporte y la bandeja "Mis tickets", con feedback útil / no útil.
-2. Chat con el Copiloto y la bandeja de aprobaciones.
-3. Presentaciones generadas, para descargarlas.
+1. **E4 Tickets.** La bandeja "Mis tickets" del Agente de Soporte, con feedback útil / no útil.
+2. **E5 Chat y copiloto.** El chat con el Copiloto y la bandeja de aprobaciones.
+3. **E6 Documentos y E7 Auditoría.** Las presentaciones generadas, para descargarlas, y la bitácora.

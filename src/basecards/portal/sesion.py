@@ -26,6 +26,7 @@ REDIRECT_DEFAULT = "http://localhost:8501/oauth2callback"
 TABLEROS = frozenset({"analista", "dueno_datos", "lider_riesgo", "admin"})
 ACCESO: dict[str, frozenset[str]] = {
     "inicio": ROLES_HUMANOS,
+    "ingesta": ROLES_HUMANOS,
     "mpdc_vintage": TABLEROS,
     "mpdc_rentabilidad": TABLEROS,
 }

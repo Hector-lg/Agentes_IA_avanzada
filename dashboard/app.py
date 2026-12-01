@@ -13,16 +13,20 @@ from pathlib import Path
 
 import streamlit as st
 
-from basecards.portal import sesion
+from basecards.portal import sesion, tema
 
 PAGINAS = Path(__file__).resolve().parent / "paginas"
-SECCIONES = {
-    "Plataforma": [("inicio", "Inicio", ":material/home:")],
-    "MPDC · curva esperada": [
-        ("mpdc_vintage", "Curvas de vintage", ":material/show_chart:"),
-        ("mpdc_rentabilidad", "Riesgo × rentabilidad", ":material/scatter_plot:"),
-    ],
-}
+# Navegación por etapa del flujo (mock del equipo). Sin clave: la página llega en otro PR.
+MENU = [
+    ("E0", "inicio", "Inicio"),
+    ("E1", "ingesta", "Ingesta"),
+    ("E2", "mpdc_vintage", "Curvas de vintage"),
+    ("E2", "mpdc_rentabilidad", "Riesgo × rentabilidad"),
+    ("E4", None, "Tickets"),
+    ("E5", None, "Chat y copiloto"),
+    ("E6", None, "Documentos"),
+    ("E7", None, "Auditoría"),
+]
 
 
 def login_configurado() -> bool:
@@ -60,8 +64,18 @@ def sin_acceso() -> None:
     )
 
 
-def barra_usuario(usuario: sesion.Usuario) -> None:
+def barra_lateral(usuario: sesion.Usuario, paginas: dict, actual: st.Page) -> None:
+    """Marca, una entrada por etapa (la página abierta resaltada) y el usuario."""
     with st.sidebar:
+        st.html(tema.marca())
+        for etapa, clave, titulo in MENU:
+            if clave is None:
+                st.html(tema.pronto(etapa, titulo))
+            elif clave in paginas:
+                clase = "activa" if paginas[clave] is actual else clave
+                with st.container(key=f"bc-nav-{clase}"):
+                    st.page_link(paginas[clave], label=f"`{etapa}` {titulo}")
+        st.divider()
         st.markdown(f"**{usuario.nombre}**")
         st.caption(" · ".join(filter(None, [", ".join(usuario.roles), usuario.area])))
         if sesion.sin_login():
@@ -87,16 +101,15 @@ if usuario is None:
     st.navigation([st.Page(pagina, title="Entrar", icon=":material/login:")]).run()
 else:
     st.session_state["usuario"] = usuario
-    barra_usuario(usuario)
     paginas = {
-        seccion: [
-            st.Page(PAGINAS / f"{clave}.py", title=titulo, icon=icono, default=clave == "inicio")
-            for clave, titulo, icono in items
-            if usuario.puede(clave)
-        ]
-        for seccion, items in SECCIONES.items()
+        clave: st.Page(PAGINAS / f"{clave}.py", title=titulo, default=clave == "inicio")
+        for _, clave, titulo in MENU
+        if clave is not None and usuario.puede(clave)
     }
-    paginas = {seccion: lista for seccion, lista in paginas.items() if lista}
     if not paginas:
-        paginas = {"": [st.Page(sin_acceso, title="Sin acceso", icon=":material/block:")]}
-    st.navigation(paginas).run()
+        st.navigation([st.Page(sin_acceso, title="Sin acceso", icon=":material/block:")]).run()
+    else:
+        actual = st.navigation(list(paginas.values()), position="hidden")
+        tema.aplicar()
+        barra_lateral(usuario, paginas, actual)
+        actual.run()

@@ -17,9 +17,10 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from basecards.modelo import consultas
+from basecards.portal import tema
 
 NOMBRE = {"tasa_ncl": "Tasa NCL", "tasa_over30": "Tasa Over30", "margen_por_cuenta": "Margen"}
-COLORES = {"backtest con CQR": "#3b82f6", "filas del corte": "#f59e0b"}
+COLORES = {"backtest con CQR": tema.TINTA, "filas del corte": tema.ROJO}
 
 
 @st.cache_data(ttl=60, show_spinner=False)

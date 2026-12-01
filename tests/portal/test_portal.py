@@ -1,4 +1,5 @@
-"""El portal con `streamlit.testing`: login, páginas según el rol, inicio y tableros del MPDC.
+"""El portal con `streamlit.testing`: login, navegación por etapa según el rol, inicio,
+ingesta y tableros del MPDC.
 
 `st.user` se simula con `AppTest.user`; el `[auth]` de `st.login`, con `AppTest.secrets`.
 """
@@ -55,8 +56,20 @@ def _texto(at: AppTest) -> str:
     return " ".join(str(m.value) for m in at.markdown)
 
 
+def _html(at: AppTest) -> str:
+    return " ".join(h.proto.body for h in at.get("html"))
+
+
 def _enlaces(at: AppTest) -> list[str]:
     return [e.proto.label for e in at.get("page_link")]
+
+
+NAV_TABLEROS = [
+    "`E0` Inicio",
+    "`E1` Ingesta",
+    "`E2` Curvas de vintage",
+    "`E2` Riesgo × rentabilidad",
+]
 
 
 def test_sin_entrar_solo_ofrece_el_login(portal):
@@ -74,21 +87,36 @@ def test_sin_login_configurado_explica_como_arrancarlo(portal):
     assert "python -m basecards.portal" in at.error[0].value
 
 
-def test_inicio_muestra_el_flujo_del_corte(portal):
+def test_inicio_con_el_diseno_del_equipo(portal):
     portal.user = claims("analista")
     at = portal.run()
     assert not at.exception
-    assert at.title[0].value == "Base Cards"
-    assert f"Corte {CORTE}: E1 → E2 → E3" in [s.value for s in at.subheader]
-    texto = _texto(at)
-    for titulo in ("E1 · Ingesta y validación", "E2 · Curva esperada (MPDC)", "E3 · Agente de"):
-        assert titulo in texto
-    metricas = {m.label: m.value for m in at.metric}
-    assert metricas["Filas"] == "1,234"
-    assert int(metricas["Hallazgos K-01"]) > 0
+    assert at.title[0].value == f"Corte {CORTE} · Base Cards"
+    html = _html(at)
+    for pieza in (
+        "Dictamen del corte</p><h2>Apto para reportes</h2>",
+        '<p class="bc-ceja">Filas ingeridas</p><div class="bc-valor">1,234</div>',
+        '<div class="bc-valor">3 <small>de 29</small></div>',  # C-02, P-03 y R-10
+        "<h3>Pipeline de este corte</h3>",
+        "<b>Revisión humana</b>",
+        "<h3>Requiere tu atención</h3>",
+        "R-10 · STRATEGY_SEGMENT fuera del catálogo de su familia",
+        "Ingesta guardó base_cards.csv (1,234 filas)",
+        f"Fecha de corte {CORTE}",
+    ):
+        assert pieza in html
+    assert "Datos sintéticos" not in html
     assert "**Postgres**" in [m.value for m in at.markdown]
-    assert _enlaces(at) == ["Curvas de vintage", "Riesgo × rentabilidad"]
+    assert _enlaces(at) == ["Ver hallazgos E1", "Curvas fuera de banda", *NAV_TABLEROS]
     assert not at.info
+
+
+def test_la_barra_marca_las_paginas_que_faltan(portal):
+    portal.user = claims("analista")
+    html = _html(portal.run())
+    assert "<b>IA · Base Cards</b>" in html
+    for etapa, titulo in (("E4", "Tickets"), ("E5", "Chat y copiloto"), ("E7", "Auditoría")):
+        assert f"<code>{etapa}</code>{titulo}<small>pronto</small>" in html
 
 
 def test_usuario_en_la_barra_y_token_a_la_api(portal):
@@ -123,10 +151,11 @@ def test_inicio_sin_api_explica_como_levantarla(portal, monkeypatch):
     assert portal.tokens == []
 
 
-def test_analista_navega_a_los_tableros_del_mpdc(portal):
+def test_analista_navega_por_las_etapas(portal):
     portal.user = claims("analista")
     at = portal.run()
     for pagina, titulo in (
+        ("paginas/ingesta.py", "Ingesta y validación"),
         ("paginas/mpdc_vintage.py", "Curvas de vintage del MPDC"),
         ("paginas/mpdc_rentabilidad.py", "Riesgo × rentabilidad y calidad del MPDC"),
     ):
@@ -135,13 +164,31 @@ def test_analista_navega_a_los_tableros_del_mpdc(portal):
         assert at.title[0].value == titulo
 
 
+def test_ingesta_muestra_los_hallazgos_de_e1(portal):
+    portal.user = claims("analista")
+    at = portal.run().switch_page("paginas/ingesta.py").run()
+    assert not at.exception
+    tabla = at.dataframe[0].value
+    assert list(tabla["Regla"]) == ["R-10", "P-03", "C-02", "N-01"]  # de la más grave a info
+    assert tabla.loc[tabla["Regla"] == "R-10", "Filas"].item() == 600
+    assert '<div class="bc-valor">Apto</div>' in _html(at)
+
+
+def test_ingesta_sin_validacion_lo_avisa(portal, entorno):
+    publicar_e1(entorno, dictamen=None)
+    (entorno["dir_cortes"] / str(CORTE) / "hallazgos_e1.json").unlink()
+    portal.user = claims("analista")
+    at = portal.run().switch_page("paginas/ingesta.py").run()
+    assert not at.exception
+    assert "sin la validación E1" in at.warning[0].value
+
+
 def test_auditor_no_ve_los_tableros(portal):
     portal.user = claims("auditor")
     at = portal.run()
     assert not at.exception
-    assert at.title[0].value == "Base Cards"
-    assert at.metric
-    assert _enlaces(at) == []
+    assert at.title[0].value == f"Corte {CORTE} · Base Cards"
+    assert _enlaces(at) == ["Ver hallazgos E1", "`E0` Inicio", "`E1` Ingesta"]
     with pytest.raises(ValueError, match="Could not find a navigation page"):
         at.switch_page("paginas/mpdc_vintage.py")  # la página ni siquiera existe para su rol
 
@@ -158,7 +205,7 @@ def test_modo_local_sin_login(portal, monkeypatch):
     del portal.secrets["auth"]
     at = portal.run()
     assert not at.exception
-    assert at.title[0].value == "Base Cards"
+    assert at.title[0].value == f"Corte {CORTE} · Base Cards"
     assert "Modo local sin login" in at.sidebar.warning[0].value
     assert not at.sidebar.button
     assert portal.tokens == []

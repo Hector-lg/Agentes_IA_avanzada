@@ -1,0 +1,35 @@
+# Tema del portal con la identidad visual de Banamex (banamex.com y la App Banamex).
+# Streamlit lo lee junto a dashboard/app.py, con `streamlit run` o con `python -m basecards.portal`.
+# Lo que el tema no cubre (tarjetas, chips y la navegación por etapa) está en basecards.portal.tema.
+
+[theme]
+base = "light"
+primaryColor = "#FF1B44"
+backgroundColor = "#F2F8F9"
+secondaryBackgroundColor = "#EDF6F7"
+textColor = "#292C33"
+linkColor = "#008294"
+linkUnderline = false
+borderColor = "#DAE9EE"
+showWidgetBorder = true
+# La fuente del banco solo existe donde está instalada; si no, Segoe UI, Roboto o Arial.
+font = "'Banamex Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+headingFont = "'Banamex Display', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+baseRadius = "12px"
+buttonRadius = "24px"
+redColor = "#FF1B44"
+greenColor = "#0B8A5E"
+blueColor = "#008294"
+orangeColor = "#FF5F00"
+violetColor = "#601636"
+chartCategoricalColors = [
+  "#003746", "#FF1B44", "#008294", "#601636", "#FF5F00", "#4FA8BE", "#0B8A5E", "#88A5AF",
+]
+
+[theme.sidebar]
+backgroundColor = "#003746"
+secondaryBackgroundColor = "#0B4757"
+textColor = "#FFFFFF"
+borderColor = "#1D5666"
+primaryColor = "#FF1B44"
+linkColor = "#A0D6E2"

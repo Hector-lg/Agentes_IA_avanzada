@@ -17,10 +17,11 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from basecards.modelo import consultas
+from basecards.portal import tema
 
 NOMBRE = {"tasa_ncl": "Tasa NCL", "tasa_over30": "Tasa Over30", None: "Todos"}
-# Legibles en tema claro y oscuro
-OBSERVADO, ESPERADO, BANDA = "#3b82f6", "#f59e0b", "rgba(245, 158, 11, 0.18)"
+# Colores de Banamex (basecards.portal.tema): observado en tinta, esperado en rojo, banda agua
+OBSERVADO, ESPERADO, BANDA = tema.TINTA, tema.ROJO, "rgba(0, 130, 148, 0.16)"
 POR_FILA = 3
 
 

@@ -167,16 +167,34 @@ def etapa_e2(
 
 
 def hallazgos_k01(ruta_predicciones: str | Path, corte: int) -> list[dict[str, Any]]:
-    """K-01 del Agente de Soporte sobre las predicciones publicadas: severidad y monto."""
+    """K-01 del Agente de Soporte sobre las predicciones publicadas, uno por cohorte."""
     pred = pd.read_parquet(ruta_predicciones)
-    return [
-        {"severidad": h.severidad, "monto": h.monto_involucrado}
-        for h in comparar_curva_esperada(predicciones=pred, corte=corte)
-    ]
+    resultado = []
+    for h in comparar_curva_esperada(predicciones=pred, corte=corte):
+        detalle = h.detalle or {}
+        muestra = (h.muestra or [{}])[0]
+        resultado.append(
+            {
+                "severidad": h.severidad,
+                "monto": h.monto_involucrado,
+                "indicador": detalle.get("indicador") or muestra.get("indicador", ""),
+                "mob": muestra.get("MOB"),
+                "cohorte": detalle.get("cohorte") or {},
+            }
+        )
+    return resultado
 
 
-def etapa_e3(corte: int, *, dir_predicciones: str | Path | None = None) -> Etapa:
-    """Desviaciones contra la curva esperada (K-01) que el Agente de Soporte convierte en tickets."""
+def etapa_e3(
+    corte: int,
+    *,
+    dir_predicciones: str | Path | None = None,
+    hallazgos: list[dict[str, Any]] | None = None,
+) -> Etapa:
+    """Desviaciones contra la curva esperada (K-01) que el Agente de Soporte convierte en tickets.
+
+    `hallazgos` evita volver a correr K-01 cuando ya se calculó para el mismo corte.
+    """
     titulo = "E3 · Agente de Soporte (K-01)"
     ruta = dir_predicciones_corte(corte, dir_predicciones) / "predicciones.parquet"
     if not ruta.exists():
@@ -195,7 +213,8 @@ def etapa_e3(corte: int, *, dir_predicciones: str | Path | None = None) -> Etapa
             "Las predicciones tienen el formato anterior al contrato E2 → E3.",
             siguiente=_puntuar(corte),
         )
-    hallazgos = hallazgos_k01(ruta, corte)
+    if hallazgos is None:
+        hallazgos = hallazgos_k01(ruta, corte)
     severidades = [h["severidad"] for h in hallazgos]
     cifras = {
         "Hallazgos K-01": f"{len(hallazgos):,}",

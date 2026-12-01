@@ -24,7 +24,7 @@ def test_e1_dictamen_y_hallazgos(dirs):
     assert e1.estado == estado.OK
     assert e1.resumen == "Dictamen: apto."
     assert e1.cifras["Filas"] == "1,234"
-    assert e1.cifras["Hallazgos"] == "2 media · 1 info"
+    assert e1.cifras["Hallazgos"] == "1 alta · 2 media · 1 info"
     assert estado.cortes_disponibles(dirs["dir_cortes"]) == [CORTE]
 
 

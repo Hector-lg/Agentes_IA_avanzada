@@ -30,7 +30,19 @@ def publicar_e1(dirs: dict, *, dictamen: str | None = "apto", corte: int = CORTE
         },
     )
     if dictamen is not None:
-        hallazgos = [{"severidad": "info"}, {"severidad": "media"}, {"severidad": "media"}]
+        hallazgos = [
+            {"regla_id": "N-01", "severidad": "info", "descripcion": "Espacios recortados"},
+            {
+                "regla_id": "R-10",
+                "severidad": "alta",
+                "descripcion": "STRATEGY_SEGMENT fuera del catálogo de su familia",
+                "filas_afectadas": 600,
+                "pct_filas": 48.62,
+                "monto_involucrado": 2.5e6,
+            },
+            {"regla_id": "P-03", "severidad": "media", "descripcion": "OVER30AMTS ≤ ENRAMTS"},
+            {"regla_id": "C-02", "severidad": "media", "descripcion": "Totales fuera de MAD"},
+        ]
         escribir(carpeta / "hallazgos_e1.json", {"dictamen": dictamen, "hallazgos": hallazgos})
 
 

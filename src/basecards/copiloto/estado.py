@@ -39,6 +39,9 @@ class EstadoCopiloto(TypedDict, total=False):
     tokens_leidos: int
     salida: dict[str, Any] | None
     requiere_revision_humana: bool
+    #: Valor que escribió el modelo. El Cierre no lo publica en ``salida``.
+    confianza_llm: float | None
+    motivo_cierre: str
 
 
 def estado_inicial_copiloto(

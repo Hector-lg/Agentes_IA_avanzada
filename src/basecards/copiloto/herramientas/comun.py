@@ -12,10 +12,21 @@ import functools
 import math
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 PATRON_LLAMADA_ID = re.compile(r'"llamada_id":\s*"(ll-[0-9a-f]{10})"')
+
+
+def ids_de_llamadas(llamadas: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """llamada_id citable → id real del registro: el del tool call y el de la respuesta."""
+    ids: dict[str, str] = {}
+    for llamada in llamadas:
+        real = str(llamada.get("id"))
+        ids[real] = real
+        for propio in PATRON_LLAMADA_ID.findall(str(llamada.get("resultado") or "")):
+            ids[propio] = real
+    return ids
 
 
 def cifra(x: Any) -> Any:

@@ -20,7 +20,7 @@ from langchain_core.tools import BaseTool
 from langgraph.graph.state import CompiledStateGraph
 
 from basecards.copiloto.herramientas import solo_lectura
-from basecards.copiloto.herramientas.comun import PATRON_LLAMADA_ID
+from basecards.copiloto.herramientas.comun import ids_de_llamadas
 from basecards.plataforma.config import Settings, obtener_settings
 from basecards.plataforma.estado import EstadoReAct, ResultadoValidacion, estado_inicial
 from basecards.plataforma.loop_react import construir_loop_react
@@ -48,17 +48,6 @@ Cuando termines, responde únicamente con este JSON, en español de México:
  "pendientes": ["..."]}}
 Cada elemento de evidencia lleva el llamada_id que devolvió la herramienta de donde salió el dato.
 Sin llamada no es evidencia. Tienes como máximo {max_pasos} rondas de herramientas."""
-
-
-def ids_de_llamadas(llamadas: Sequence[Mapping[str, Any]]) -> dict[str, str]:
-    """llamada_id citable → id real del registro: el del tool call y el que trae la respuesta."""
-    ids: dict[str, str] = {}
-    for llamada in llamadas:
-        real = str(llamada.get("id"))
-        ids[real] = real
-        for propio in PATRON_LLAMADA_ID.findall(str(llamada.get("resultado") or "")):
-            ids[propio] = real
-    return ids
 
 
 def validar_evidencia(salida: dict[str, Any], estado: EstadoReAct) -> ResultadoValidacion:

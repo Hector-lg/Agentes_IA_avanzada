@@ -1,0 +1,70 @@
+"""Grafo completo del Copiloto: Triage, Análisis, Reporte y Cierre.
+
+``fuera_de_alcance`` sale por el texto fijo y no llama herramientas. El
+checkpointer se inyecta para que la API use Postgres; las pruebas compilan
+sin él. La identidad sigue en ``RunContext``, dentro de ``config``.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+
+from basecards.copiloto.estado import EstadoCopiloto
+from basecards.copiloto.nodos.analisis import construir_analisis, nodo_analisis
+from basecards.copiloto.nodos.cierre import nodo_cierre
+from basecards.copiloto.nodos.reporte import ReporteError, nodo_reporte
+from basecards.copiloto.nodos.triage import (
+    LLMInvocable,
+    nodo_fuera_de_alcance,
+    nodo_triage,
+    ruta_tras_triage,
+)
+from basecards.plataforma.config import Settings, obtener_settings
+
+
+def construir_grafo_copiloto(
+    llm: LLMInvocable,
+    herramientas: list[Any],
+    checkpointer: Any = None,
+    *,
+    settings: Settings | None = None,
+) -> CompiledStateGraph:
+    """Compila ``START → triage → analisis → reporte → cierre → END``.
+
+    La rama ``fuera_de_alcance`` termina antes de Análisis. Si Reporte agota
+    sus dos intentos, el grafo no propaga ``ReporteError``: Cierre marca
+    revisión humana.
+    """
+    cfg = settings or obtener_settings()
+    num_ctx = int(cfg.llm_num_ctx or 0)
+    analisis = nodo_analisis(construir_analisis(llm, herramientas, settings=cfg), settings=cfg)
+
+    def reporte(estado: EstadoCopiloto) -> dict[str, Any]:
+        try:
+            return nodo_reporte(llm, num_ctx)(estado)
+        except ReporteError:
+            return {"salida": None}
+
+    grafo = StateGraph(EstadoCopiloto)
+    grafo.add_node("triage", nodo_triage(llm, num_ctx))
+    grafo.add_node("fuera_de_alcance", nodo_fuera_de_alcance)
+    grafo.add_node("analisis", analisis)
+    grafo.add_node("reporte", reporte)
+    grafo.add_node("cierre", nodo_cierre(cfg))
+    grafo.add_edge(START, "triage")
+    grafo.add_conditional_edges(
+        "triage",
+        ruta_tras_triage,
+        {"fuera_de_alcance": "fuera_de_alcance", "analisis": "analisis"},
+    )
+    grafo.add_edge("fuera_de_alcance", END)
+    grafo.add_edge("analisis", "reporte")
+    grafo.add_edge("reporte", "cierre")
+    grafo.add_edge("cierre", END)
+    return grafo.compile(checkpointer=checkpointer)
+
+
+__all__ = ["construir_grafo_copiloto"]

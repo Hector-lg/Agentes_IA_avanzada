@@ -2,8 +2,8 @@
 
 Es un archivo JSONL solo de adición con cadena de hashes: cada evento guarda el hash del
 anterior, así una edición o un borrado a mano se detecta con ``verificar``. El grafo la usa a
-través del protocolo ``RegistroDecision``; cuando exista la auditoría de la plataforma común
-(``seguridad/auditoria.py``, Integrante 4) basta con inyectar su adaptador.
+través del protocolo ``RegistroDecision`` y ``RegistroDecisionCompuesto`` replica las inserciones
+nuevas a la auditoría común sin duplicarlas.
 
 Registrar es idempotente por ``id``: si el grafo se reanuda y el nodo corre otra vez, el
 evento no se duplica.
@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
@@ -57,7 +57,8 @@ class BitacoraJSONL:
             if linea.strip()
         ]
 
-    def registrar(self, evento: Mapping[str, Any]) -> dict[str, Any]:
+    def _registrar_con_estado(self, evento: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
+        """Registra y devuelve ``(fila, es_nueva)`` bajo el mismo candado."""
         faltan = [c for c in CAMPOS_OBLIGATORIOS if not evento.get(c)]
         if faltan:
             raise BitacoraError(f"al evento le faltan {', '.join(faltan)}")
@@ -65,7 +66,7 @@ class BitacoraJSONL:
             previos = self.eventos()
             for previo in previos:
                 if previo.get("id") == evento["id"]:
-                    return previo
+                    return previo, False
             registro = {
                 **dict(evento),
                 "registrado": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -75,7 +76,12 @@ class BitacoraJSONL:
             self.ruta.parent.mkdir(parents=True, exist_ok=True)
             with self.ruta.open("a", encoding="utf-8") as archivo:
                 archivo.write(json.dumps(registro, ensure_ascii=False) + "\n")
-            return registro
+            return registro, True
+
+    def registrar(self, evento: Mapping[str, Any]) -> dict[str, Any]:
+        """Conserva el contrato público y oculta si la fila era repetida."""
+        registro, _nuevo = self._registrar_con_estado(evento)
+        return registro
 
     def verificar(self) -> bool:
         """True si ningún evento se editó, borró o reordenó."""
@@ -87,4 +93,74 @@ class BitacoraJSONL:
         return True
 
 
-__all__ = ["BitacoraError", "BitacoraJSONL", "RegistroDecision"]
+class RegistroDecisionCompuesto:
+    """Bitácora local idempotente y réplica resumida a la auditoría común."""
+
+    def __init__(
+        self,
+        bitacora: BitacoraJSONL,
+        registrar_auditoria: Callable[[Mapping[str, Any]], Any] | None = None,
+    ) -> None:
+        self.bitacora = bitacora
+        self._registrar_auditoria = registrar_auditoria or _registrar_auditoria_real
+
+    def registrar(self, evento: Mapping[str, Any]) -> dict[str, Any]:
+        registro, nuevo = self.bitacora._registrar_con_estado(evento)
+        if nuevo:
+            self._registrar_auditoria(self._evento_auditoria(evento))
+        return registro
+
+    @staticmethod
+    def _evento_auditoria(evento: Mapping[str, Any]) -> dict[str, Any]:
+        """Traduce explícitamente el evento E6 al contrato común de auditoría."""
+        decision = str(evento.get("decision") or "")
+        comentarios = evento.get("comentarios")
+        timestamp = evento.get("timestamp")
+        entrada = {
+            "id": evento.get("id"),
+            "tipo": evento.get("tipo"),
+            "propietario": evento.get("propietario"),
+            "skill": evento.get("skill"),
+            "version": evento.get("version"),
+            "archivo": evento.get("archivo"),
+            "timestamp": timestamp,
+        }
+        salida = {
+            "decision": decision,
+            "comentarios": comentarios,
+            "timestamp": timestamp,
+            "discrepancias": evento.get("discrepancias", evento.get("discrepancias_deck")),
+        }
+        return {
+            "run_id": evento.get("run_id") or evento.get("id"),
+            "usuario": evento.get("actor"),
+            "agente": evento.get("agente"),
+            "actuando_por": evento.get("actuando_por"),
+            "herramienta": evento.get("herramienta") or "presentaciones",
+            "entrada": entrada,
+            "salida": salida,
+            "decision": {
+                "permitida": decision == "aprobar",
+                "codigo": str(evento.get("tipo") or "e6_decision"),
+                "mensaje": str(comentarios or decision),
+            },
+        }
+
+
+def _registrar_auditoria_real(evento: Mapping[str, Any]) -> Any:
+    from basecards.plataforma.auditoria import registrar
+
+    return registrar(evento)
+
+
+# Alias descriptivo para consumidores que prefieren nombrar el límite de auditoría.
+AdaptadorAuditoriaE6 = RegistroDecisionCompuesto
+
+
+__all__ = [
+    "AdaptadorAuditoriaE6",
+    "BitacoraError",
+    "BitacoraJSONL",
+    "RegistroDecision",
+    "RegistroDecisionCompuesto",
+]

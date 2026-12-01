@@ -689,6 +689,7 @@ def construir_grafo(
             dependencias.registrar_decision(
                 {
                     "id": f"{hilo}:publicacion",
+                    "run_id": hilo,
                     "tipo": "aprobacion_publicacion",
                     "decision": auditoria.get("decision"),
                     "actor": auditoria.get("analista_id"),

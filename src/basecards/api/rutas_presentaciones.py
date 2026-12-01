@@ -67,7 +67,9 @@ def servicio_de(request: Request) -> ServicioPresentaciones:
     """El servicio de la app; se crea la primera vez que se usa."""
     servicio = getattr(request.app.state, "presentaciones", None)
     if servicio is None:
-        servicio = ServicioPresentaciones()
+        servicio = ServicioPresentaciones(
+            checkpointer=getattr(request.app.state, "presentaciones_checkpointer", None)
+        )
         request.app.state.presentaciones = servicio
     return servicio
 

@@ -115,7 +115,7 @@ def test_inicio_con_el_diseno_del_equipo(portal):
 def test_la_barra_marca_las_paginas_que_faltan(portal):
     portal.user = claims("analista")
     html = _html(portal.run())
-    assert "<b>IA · Base Cards</b>" in html
+    assert "<b>Agentes</b>" in html
     for etapa, titulo in (("E4", "Tickets"), ("E5", "Chat y copiloto"), ("E7", "Auditoría")):
         assert f"<code>{etapa}</code>{titulo}<small>pronto</small>" in html
 

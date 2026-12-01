@@ -13,6 +13,7 @@ MPDC de las variables de entorno al arrancar. ``crear_app()`` sin
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -52,6 +53,17 @@ def montar_score_cohorte(
     aplicacion.include_router(router_mpdc)
 
 
+def _agent_db_configurada(settings: Settings) -> bool:
+    """Evita usar el DSN predeterminado cuando no se configuró AGENT_DB_URL."""
+    if os.environ.get("AGENT_DB_URL", "").strip():
+        return True
+    campos = getattr(settings, "model_fields_set", set())
+    if "agent_db_url" in campos:
+        return bool(settings.agent_db_url.strip())
+    predeterminado = Settings.model_fields["agent_db_url"].default
+    return bool(settings.agent_db_url.strip()) and settings.agent_db_url != predeterminado
+
+
 @asynccontextmanager
 async def _lifespan(aplicacion: FastAPI):
     verificar: Verificar = aplicacion.state.verificar
@@ -72,6 +84,22 @@ async def _lifespan(aplicacion: FastAPI):
         aplicacion.state.motivo_agentes = ""
     if aplicacion.state.cargar_mpdc:
         aplicacion.state.mpdc = estado_desde_entorno()
+
+    saver_creado = None
+    if (
+        aplicacion.state.produccion
+        and getattr(aplicacion.state, "presentaciones", None) is None
+        and getattr(aplicacion.state, "presentaciones_checkpointer", None) is None
+        and _agent_db_configurada(settings)
+    ):
+        from basecards.plataforma.memoria import crear_checkpointer
+
+        try:
+            saver_creado = crear_checkpointer(settings)
+        except Exception:  # noqa: BLE001 - E6 continúa con InMemorySaver
+            saver_creado = None
+        aplicacion.state.presentaciones_checkpointer = saver_creado
+
     from basecards.plataforma.aprobacion import usar_postgres as usar_aprobaciones
     from basecards.plataforma.auditoria import usar_postgres as usar_auditoria
     from basecards.plataforma.rag import usar_postgres as usar_rag
@@ -81,7 +109,15 @@ async def _lifespan(aplicacion: FastAPI):
     usar_aprobaciones(settings.app_db_url)
     usar_rag(settings.app_db_url)
     obtener_semaforo(settings)
-    yield
+    try:
+        yield
+    finally:
+        if saver_creado is not None:
+            conexion = getattr(saver_creado, "conn", None)
+            cerrar = getattr(conexion, "close", None)
+            if callable(cerrar):
+                cerrar()
+            aplicacion.state.presentaciones_checkpointer = None
 
 
 def crear_app(
@@ -94,11 +130,13 @@ def crear_app(
     mpdc: EstadoMPDC | None = None,
     cargar_mpdc: bool = False,
     presentaciones: Any | None = None,
+    produccion: bool = False,
 ) -> FastAPI:
     """Construye la API. ``clave_jwt`` solo la usan las pruebas, en lugar del JWKS.
 
     ``mpdc`` fija el estado del MPDC (pruebas); ``cargar_mpdc`` lo carga al arrancar.
     ``presentaciones`` inyecta el servicio E6; sin él se crea al primer uso.
+    ``produccion`` habilita el intento opcional del checkpointer E6 en Postgres.
     """
     aplicacion = FastAPI(title="Base Cards", lifespan=_lifespan)
     aplicacion.state.settings = settings or obtener_settings()
@@ -112,9 +150,11 @@ def crear_app(
     aplicacion.include_router(router_copiloto)
     aplicacion.include_router(router_aprobaciones)
     aplicacion.state.presentaciones = presentaciones
+    aplicacion.state.presentaciones_checkpointer = None
+    aplicacion.state.produccion = produccion
     aplicacion.include_router(router_presentaciones)
     montar_score_cohorte(aplicacion, mpdc, cargar=cargar_mpdc)
     return aplicacion
 
 
-app = crear_app(cargar_mpdc=True)
+app = crear_app(cargar_mpdc=True, produccion=True)

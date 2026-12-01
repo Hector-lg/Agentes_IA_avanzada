@@ -8,8 +8,10 @@ Todo texto que llega de los datos pasa por `html.escape`.
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Iterable
 from html import escape
+from pathlib import Path
 
 import streamlit as st
 
@@ -19,6 +21,7 @@ AGUA = "#008294"  # enlaces
 TEXTO = "#292C33"
 SUAVE = "#5B6B70"
 BORDE = "#DAE9EE"
+LOGO_RUTA = Path(__file__).resolve().parents[3] / "config" / "branding" / "assets" / "banamex.svg"
 
 # Tonos de chips e insignias: (fondo, texto), con contraste AA sobre fondo blanco.
 TONOS = {
@@ -46,8 +49,9 @@ h1, h2, h3 {{ color: {TINTA}; letter-spacing: -0.01em; }}
 [data-testid="stMainBlockContainer"] h1 {{ font-size: 2rem; font-weight: 600; color: {TINTA} !important; }}
 
 /* Barra lateral: marca, navegación por etapa y usuario */
-.bc-marca {{ display: flex; gap: 12px; align-items: center; margin: 4px 0 18px; }}
-.bc-marca i {{ width: 6px; height: 36px; border-radius: 3px; background: {ROJO}; }}
+.bc-marca {{ display: flex; gap: 10px; align-items: center; margin: 4px 0 18px; }}
+.bc-logo-wrap {{ background: #fff; border-radius: 8px; padding: 6px 8px; width: 176px; }}
+.bc-logo-wrap img {{ display: block; width: 100%; height: auto; }}
 .bc-marca b {{ display: block; font-size: 1.02rem; color: #fff; }}
 .bc-marca small {{ color: #A9C7CF; font-size: 0.8rem; }}
 [data-testid="stSidebar"] [data-testid="stPageLink"] a {{
@@ -160,9 +164,20 @@ def chips(pares: Iterable[tuple[str, str]]) -> str:
     return '<div class="bc-chips">' + "".join(chip(e, t) for e, t in pares) + "</div>"
 
 
-def marca(titulo: str = "IA · Base Cards", subtitulo: str = "Data Science · Tarjetas") -> str:
+def _logo_data_uri() -> str:
+    """Devuelve el SVG empaquetado para que el sidebar funcione sin ruta pública."""
+    try:
+        contenido = base64.b64encode(LOGO_RUTA.read_bytes()).decode("ascii")
+    except OSError:
+        return ""
+    return f"data:image/svg+xml;base64,{contenido}"
+
+
+def marca(titulo: str = "Agentes", subtitulo: str = "") -> str:
+    logo = _logo_data_uri()
+    imagen = f'<div class="bc-logo-wrap"><img src="{logo}" alt="Banamex"></div>' if logo else ""
     return (
-        f'<div class="bc-marca"><i></i><span><b>{texto(titulo)}</b>'
+        f'<div class="bc-marca">{imagen}<span><b>{texto(titulo)}</b>'
         f"<small>{texto(subtitulo)}</small></span></div>"
     )
 

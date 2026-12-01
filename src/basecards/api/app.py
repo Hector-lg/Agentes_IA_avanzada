@@ -72,9 +72,11 @@ async def _lifespan(aplicacion: FastAPI):
         aplicacion.state.motivo_agentes = ""
     if aplicacion.state.cargar_mpdc:
         aplicacion.state.mpdc = estado_desde_entorno()
-    from basecards.plataforma.auditoria import usar_postgres
+    from basecards.plataforma.aprobacion import usar_postgres as usar_aprobaciones
+    from basecards.plataforma.auditoria import usar_postgres as usar_auditoria
 
-    usar_postgres(settings.app_db_url)
+    usar_auditoria(settings.app_db_url)
+    usar_aprobaciones(settings.app_db_url)
     yield
 
 

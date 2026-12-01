@@ -1,8 +1,9 @@
 """Grafo completo del Copiloto: Triage, Análisis, Reporte y Cierre.
 
 ``fuera_de_alcance`` sale por el texto fijo y no llama herramientas. El
-checkpointer se inyecta para que la API use Postgres; las pruebas compilan
-sin él. La identidad sigue en ``RunContext``, dentro de ``config``.
+checkpointer se inyecta para que la API use Postgres. Las pruebas que no
+pausan compilan sin él; la pausa de revisión humana sí lo necesita.
+La identidad sigue en ``RunContext``, dentro de ``config``.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from basecards.copiloto.nodos.triage import (
     nodo_triage,
     ruta_tras_triage,
 )
+from basecards.plataforma.aprobacion import esperar_aprobacion, ruta_si_aprueba
 from basecards.plataforma.config import Settings, obtener_settings
 
 
@@ -32,11 +34,13 @@ def construir_grafo_copiloto(
     *,
     settings: Settings | None = None,
 ) -> CompiledStateGraph:
-    """Compila ``START → triage → analisis → reporte → cierre → END``.
+    """Compila ``START → triage → analisis → reporte → cierre``.
 
     La rama ``fuera_de_alcance`` termina antes de Análisis. Si Reporte agota
     sus dos intentos, el grafo no propaga ``ReporteError``: Cierre marca
-    revisión humana.
+    revisión humana. En ese caso el grafo pausa en ``esperar_aprobacion``
+    (sin efectos) y ``entregar`` solo corre si la decisión fue aprobar.
+    ``entregar`` no publica archivos: eso lo consumen otros integrantes.
     """
     cfg = settings or obtener_settings()
     num_ctx = int(cfg.llm_num_ctx or 0)
@@ -54,6 +58,11 @@ def construir_grafo_copiloto(
     grafo.add_node("analisis", analisis)
     grafo.add_node("reporte", reporte)
     grafo.add_node("cierre", nodo_cierre(cfg))
+    grafo.add_node(
+        "esperar_aprobacion",
+        esperar_aprobacion(rol_requerido="analista", agente="copiloto"),
+    )
+    grafo.add_node("entregar", _entregar)
     grafo.add_edge(START, "triage")
     grafo.add_conditional_edges(
         "triage",
@@ -63,8 +72,32 @@ def construir_grafo_copiloto(
     grafo.add_edge("fuera_de_alcance", END)
     grafo.add_edge("analisis", "reporte")
     grafo.add_edge("reporte", "cierre")
-    grafo.add_edge("cierre", END)
+    grafo.add_conditional_edges(
+        "cierre",
+        _ruta_tras_cierre,
+        {"esperar_aprobacion": "esperar_aprobacion", "fin": END},
+    )
+    grafo.add_conditional_edges(
+        "esperar_aprobacion",
+        ruta_si_aprueba,
+        {"aprobar": "entregar", "terminar": END},
+    )
+    grafo.add_edge("entregar", END)
     return grafo.compile(checkpointer=checkpointer)
+
+
+def _ruta_tras_cierre(estado: EstadoCopiloto) -> str:
+    """Los casos con revisión humana entran a la pausa. El resto termina."""
+    if estado.get("requiere_revision_humana"):
+        return "esperar_aprobacion"
+    return "fin"
+
+
+def _entregar(estado: EstadoCopiloto) -> dict[str, Any]:
+    """Suelta el memo ya aprobado. No escribe archivos ni la cola."""
+    salida = dict(estado.get("salida") or {})
+    salida["entregada"] = True
+    return {"salida": salida, "entregada": True}
 
 
 __all__ = ["construir_grafo_copiloto"]

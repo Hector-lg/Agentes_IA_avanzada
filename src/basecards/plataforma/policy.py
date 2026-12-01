@@ -99,6 +99,10 @@ _SQL_PROHIBIDO = (
 _IDENTIDAD = frozenset({"user_id", "roles", "area"})
 _ROLES_OPERATIVOS = frozenset({"analista", "dueno_datos", "lider_riesgo"})
 _ROLES_HUMANOS = _ROLES_OPERATIVOS | {"admin", "auditor"}
+#: Decidir una pausa no es una herramienta del modelo. ``check`` la resuelve
+#: antes del catálogo del agente (issue 13).
+HERRAMIENTA_APROBACION = "resolver_aprobacion"
+ROLES_APROBACION = frozenset({"analista", "lider_riesgo"})
 _DESTINOS_NOTIFICAR = frozenset({"dueno_datos", "lider_riesgo"})
 
 ReglaDecision = Callable[[RunContext, str, dict[str, Any]], "Decision | None"]
@@ -193,6 +197,8 @@ def _evaluar(
             f"No ejecuté {herramienta}: falta el RunContext de la ejecución. "
             "La identidad la pone la API en el contexto, no los argumentos.",
         )
+    if herramienta == HERRAMIENTA_APROBACION:
+        return _decidir_aprobacion(contexto, argumentos)
     if herramienta in PROHIBIDAS:
         return _negar(
             "prohibida",
@@ -224,6 +230,23 @@ def _evaluar(
         return gancho
     if herramienta in HERRAMIENTAS_TABLA:
         return _tabla(herramienta, argumentos)
+    return _permitir()
+
+
+def _decidir_aprobacion(contexto: RunContext, argumentos: dict[str, Any]) -> Decision:
+    """Solo el rol que pide la fila puede reanudar. No mira el catálogo del agente."""
+    rol = argumentos.get("rol_requerido")
+    if not isinstance(rol, str) or rol not in ROLES_APROBACION:
+        return _negar(
+            "rol_insuficiente",
+            "No reanudé la aprobación: el rol requerido no es analista ni lider_riesgo.",
+        )
+    if rol not in contexto.roles:
+        detalle = ", ".join(contexto.roles) or "sin rol"
+        return _negar(
+            "rol_insuficiente",
+            f"No reanudé la aprobación: hace falta el rol {rol} y quien decide tiene {detalle}.",
+        )
     return _permitir()
 
 
@@ -490,7 +513,9 @@ def _resumir(argumentos: dict[str, Any]) -> dict[str, Any]:
 __all__ = [
     "ACCIONES_CONFIANZA_BAJA",
     "HERRAMIENTAS_TABLA",
+    "HERRAMIENTA_APROBACION",
     "PROHIBIDAS",
+    "ROLES_APROBACION",
     "TABLA_DECISION",
     "Decision",
     "EventoPolitica",

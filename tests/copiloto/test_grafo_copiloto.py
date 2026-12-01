@@ -128,19 +128,38 @@ def test_fuera_de_alcance_responde_texto_fijo_sin_herramientas(config, cubo, tmp
 
 
 def test_esquema_invalido_tras_dos_intentos_pide_revision(config, cubo, tmp_path) -> None:
+    from langgraph.checkpoint.memory import MemorySaver
+    from langgraph.types import Command
+
     llm = LLMFalso(
         _triage("riesgo"),
         [_pide_consulta(), _cierra_analisis()],
         _reporte_invalido,
     )
     herramientas = herramientas_copiloto(cubo, ModeloFijo(), dir_workspaces=tmp_path)
+    grafo = construir_grafo_copiloto(llm, herramientas, MemorySaver())
+    estado = estado_inicial_copiloto(
+        "¿Cómo va la tasa NCL?",
+        "run-grafo",
+        contexto={"user_id": "analista-secreto", "corte": "202401"},
+    )
 
-    final = _correr(llm, herramientas, config)
+    final = grafo.invoke(estado, config=config)
 
     assert final["requiere_revision_humana"] is True
     assert "esquema_invalido" in final["motivo_cierre"]
+    assert "__interrupt__" in final
+    assert final["__interrupt__"][0].value["rol_requerido"] == "analista"
+    assert final.get("entregada") is not True
     reportes = [llamada for llamada in llm.invocaciones if "nodo de reporte" in llamada[0].content]
     assert len(reportes) == 2
+    antes = len(llm.invocaciones)
+
+    reanudado = grafo.invoke(Command(resume={"decision": "rechazar"}), config=config)
+
+    assert reanudado.get("decision_aprobacion") == "rechazar"
+    assert reanudado.get("entregada") is not True
+    assert len(llm.invocaciones) == antes
 
 
 def test_punta_a_punta_sustituye_marcadores_y_descarta_la_confianza_del_modelo(

@@ -202,11 +202,60 @@ elif trabajo["estado"] == "aprobacion_publicacion":
         "borrador para revisarlo."
     )
 
+# --- Skill propuesta (S-09: la aprueba lider_riesgo) ---------------------------------------
+pendiente = trabajo.get("pendiente") or {}
+if trabajo["estado"] == "aprobacion_skill":
+    st.subheader("Skill propuesta")
+    st.markdown(
+        f"**{pendiente.get('skill')}** {pendiente.get('version_actual') or '—'} → "
+        f"**{pendiente.get('version_propuesta') or '—'}** (cambio {pendiente.get('cambio') or '—'})"
+    )
+    st.caption(
+        f"Motivo: {pendiente.get('motivo') or '—'} · Vence: "
+        f"{str(pendiente.get('vence_en') or '—')[:16].replace('T', ' ')} UTC"
+    )
+    if not puede_decidir(trabajo, usuario):
+        st.info(
+            "El paquete trae campos o categorías que la skill no conocía. Un líder de riesgo "
+            "revisa el diff y el deck de ejemplo; si la aprueba, la presentación sigue sola.",
+            icon=":material/gavel:",
+        )
+    deck = pendiente.get("deck_ejemplo") or {}
+    cifras = deck.get("cifras_clave") or pendiente.get("cifras_clave") or {}
+    if cifras:
+        st.dataframe(
+            pd.DataFrame({"Marcador": list(cifras), "Valor": list(cifras.values())}),
+            hide_index=True,
+        )
+    discrepancias = (deck.get("verificacion") or {}).get("discrepancias")
+    if deck.get("archivo"):
+        st.download_button(
+            f"Descargar deck de ejemplo ({discrepancias} discrepancias)",
+            data=llamar(backend.archivo, trabajo["id"], "ejemplo"),
+            file_name=deck["archivo"],
+            mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            icon=":material/download:",
+        )
+    for archivo, texto in ((pendiente.get("diff") or {}).get("archivos") or {}).items():
+        with st.expander(f"Diff de {archivo}"):
+            st.code(texto, language="diff")
+
+if trabajo.get("promocion"):
+    promocion = trabajo["promocion"]
+    st.success(
+        f"Skill aprobada: {promocion.get('etiqueta')} por {promocion.get('aprobador')}.",
+        icon=":material/verified:",
+    )
+
 # --- Decisión ----------------------------------------------------------------------------
 if puede_decidir(trabajo, usuario):
     st.subheader("Tu decisión")
     st.write(
-        "Aprobar publica el archivo verificado. Pedir ajustes o rechazar lo deja como borrador."
+        "Aprobar mueve la skill a aprobadas/, sube su versión y la etiqueta; después sigue la "
+        "presentación. Pedir cambios o rechazar la deja como borrador."
+        if trabajo["estado"] == "aprobacion_skill"
+        else "Aprobar publica el archivo verificado. Pedir ajustes o rechazar lo deja como "
+        "borrador."
     )
     comentarios = st.text_area("Comentarios", max_chars=2000, key=f"comentarios-{trabajo['id']}")
     botones = st.columns(3)

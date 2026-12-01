@@ -211,3 +211,66 @@ def test_herramientas_reales_con_redaccion_de_prueba(tmp_path) -> None:
     assert trabajo.estado == "aprobacion_publicacion", trabajo.error
     assert trabajo.verificacion["discrepancias"] == 0
     assert servicio.archivo(ANA, trabajo.id, "pptx").stat().st_size > 10_000
+
+
+# ---------------------------------------------------------------------------
+# Aprobación de skill (lider_riesgo) y vencimiento
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def con_skill(tmp_path: Path) -> ServicioPresentaciones:
+    from tests.presentaciones.test_proponer_skill import Herramientas
+
+    herramientas = Herramientas(tmp_path / "herramientas")
+    return ServicioPresentaciones(
+        raiz=tmp_path / "artefactos",
+        fabrica_dependencias=lambda _modo: herramientas.dependencias(),
+        ejecutor=EjecutorInmediato(),
+    )
+
+
+def test_skill_nueva_la_aprueba_el_lider_y_publica_el_analista(con_skill) -> None:
+    trabajo = _iniciar(con_skill)
+    assert con_skill.obtener(ANA, trabajo.id).estado == "aprobacion_skill"
+
+    with pytest.raises(ServicioError) as propia:
+        con_skill.decidir(ANA, trabajo.id, decision="aprobar")
+    assert propia.value.estado_http == 403
+    assert [t.id for t in con_skill.listar(LIDER)] == [trabajo.id]
+    assert con_skill.obtener(LIDER, trabajo.id).pendiente["requiere_rol"] == "lider_riesgo"
+
+    con_skill.decidir(LIDER, trabajo.id, decision="aprobar", comentarios="Ok")
+    intermedio = con_skill.obtener(ANA, trabajo.id)
+    assert intermedio.estado == "aprobacion_publicacion"
+    assert intermedio.promocion["version"] == "1.1.0"
+    # Ya no espera al líder: deja de verlo.
+    with pytest.raises(ServicioError):
+        con_skill.obtener(LIDER, trabajo.id)
+
+    con_skill.decidir(ANA, trabajo.id, decision="aprobar")
+    final = con_skill.obtener(ANA, trabajo.id)
+    assert final.estado == "publicado"
+    assert [d["tipo"] for d in final.decisiones] == ["aprobacion_skill", "aprobacion_publicacion"]
+
+
+def test_solicitar_cambios_a_la_skill(con_skill) -> None:
+    trabajo = _iniciar(con_skill)
+    con_skill.decidir(LIDER, trabajo.id, decision="solicitar_cambios")
+
+    assert con_skill.obtener(ANA, trabajo.id).estado == "cambios_solicitados"
+
+
+def test_aprobacion_sin_respuesta_vence(con_skill) -> None:
+    from datetime import UTC, datetime
+
+    trabajo = _iniciar(con_skill)
+    assert con_skill.vencer_pendientes(datetime(2026, 12, 2, tzinfo=UTC)) == []
+
+    vencidos = con_skill.vencer_pendientes(datetime(2026, 12, 5, tzinfo=UTC))
+
+    final = con_skill.obtener(ANA, trabajo.id)
+    assert vencidos == [trabajo.id]
+    assert final.estado == "rechazado"
+    assert final.decisiones[-1]["decision"] == "vencida"
+    assert final.decisiones[-1]["aprobador_id"] == "svc-agente-presentaciones"

@@ -8,7 +8,7 @@ elige. Generar con el LLM exige además que la ventana del LLM esté verificada
     POST /presentaciones                        crea el trabajo (202)
     GET  /presentaciones                        mis trabajos y los que esperan mi aprobación
     GET  /presentaciones/{id}                   estado, verificación y pausa pendiente
-    GET  /presentaciones/{id}/archivo           .pptx (o .pdf con ?formato=pdf)
+    GET  /presentaciones/{id}/archivo           .pptx (?formato=pdf o ?formato=ejemplo)
     GET  /presentaciones/{id}/miniaturas/{n}    PNG de la diapositiva n (desde 0)
     POST /presentaciones/{id}/decision          aprobar, solicitar_cambios o rechazar
 
@@ -39,6 +39,7 @@ router = APIRouter(prefix="/presentaciones", tags=["presentaciones"])
 TIPOS = {
     "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     "pdf": "application/pdf",
+    "ejemplo": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 }
 
 
@@ -86,10 +87,21 @@ def _http(exc: ServicioError) -> HTTPException:
 def vista(trabajo: Trabajo) -> dict[str, Any]:
     """El trabajo sin rutas del servidor: el cliente descarga por id."""
     pendiente = dict(trabajo.pendiente or {})
-    for clave in ("ruta", "deck_ejemplo"):
-        if pendiente.get(clave):
-            pendiente[clave] = Path(str(pendiente[clave])).name
+    if pendiente.get("ruta"):
+        pendiente["ruta"] = Path(str(pendiente["ruta"])).name
     pendiente.pop("miniaturas", None)
+    deck = pendiente.get("deck_ejemplo")
+    if isinstance(deck, dict):
+        # El deck de ejemplo se descarga con ?formato=ejemplo; aquí solo va su nombre.
+        pendiente["deck_ejemplo"] = {
+            "archivo": Path(str(deck["ruta"])).name
+            if deck.get("ruta") and Path(str(deck["ruta"])).is_file()
+            else None,
+            "verificacion": deck.get("verificacion"),
+            "cifras_clave": deck.get("cifras_clave") or {},
+        }
+    promocion = dict(trabajo.promocion or {})
+    promocion.pop("ruta", None)
     return {
         "id": trabajo.id,
         "user_id": trabajo.user_id,
@@ -105,11 +117,19 @@ def vista(trabajo: Trabajo) -> dict[str, Any]:
         "pendiente": pendiente or None,
         "verificacion": trabajo.verificacion,
         "miniaturas": len(trabajo.miniaturas),
-        "archivo_pptx": Path(trabajo.ruta_salida or trabajo.ruta_pptx or "").name or None,
+        "archivo_pptx": next(
+            (
+                Path(r).name
+                for r in (trabajo.ruta_salida, trabajo.ruta_pptx)
+                if r and Path(r).is_file()
+            ),
+            None,
+        ),
         "publicado": trabajo.estado == "publicado",
         "tiene_pdf": bool(trabajo.ruta_pdf),
         "error": trabajo.error,
         "decisiones": trabajo.decisiones,
+        "promocion": promocion or None,
     }
 
 
@@ -170,7 +190,7 @@ def descargar(
     trabajo_id: str,
     contexto: Contexto,
     servicio: Servicio,
-    formato: Literal["pptx", "pdf"] = "pptx",
+    formato: Literal["pptx", "pdf", "ejemplo"] = "pptx",
 ) -> FileResponse:
     try:
         ruta = servicio.archivo(identidad_de(contexto), trabajo_id, formato)

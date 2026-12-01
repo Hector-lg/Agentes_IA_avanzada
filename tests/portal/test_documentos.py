@@ -148,3 +148,44 @@ def _local() -> Usuario:
 
 def _claves(at) -> list[str]:
     return [t.key for t in at.text_area if t.key]
+
+
+def test_el_lider_ve_el_diff_y_aprueba_la_skill(portal, tmp_path, monkeypatch):
+    from tests.presentaciones.test_proponer_skill import Herramientas
+
+    herramientas = Herramientas(tmp_path / "herramientas")
+    servicio = ServicioPresentaciones(
+        raiz=tmp_path / "artefactos",
+        fabrica_dependencias=lambda _modo: herramientas.dependencias(),
+        ejecutor=EjecutorInmediato(),
+    )
+    ana = Usuario("u-1", "Ana", ("analista",), "riesgo")
+    trabajo = pres.BackendLocal(servicio, ana).crear(
+        {
+            "skill": "seguimiento-cosechas",
+            "cohorte": "202401",
+            "corte": "202609",
+            "mob_min": 0,
+            "mob_max": 6,
+            "redaccion": "plantilla",
+        }
+    )
+    monkeypatch.setattr(pres, "backend_para", lambda usuario: pres.BackendLocal(servicio, usuario))
+    portal.user = {**claims("lider_riesgo"), "sub": "lider1", "name": "Líder"}
+    at = portal.run().switch_page(PAGINA).run()
+
+    assert not at.exception
+    assert "Skill propuesta" in [s.value for s in at.subheader]
+    assert any("Diff de schema.json" in e.label for e in at.expander)
+    assert "Tarjeta Nueva" in " ".join(str(c.value) for c in at.code)
+    assert not at.form  # el líder no genera presentaciones
+
+    at.button(key="d-aprobar").click().run()
+    assert not at.exception
+    assert servicio.obtener(ana_identidad(), trabajo["id"]).estado == "aprobacion_publicacion"
+
+
+def ana_identidad():
+    from basecards.presentaciones.servicio import Identidad
+
+    return Identidad("u-1", ("analista",), "riesgo")

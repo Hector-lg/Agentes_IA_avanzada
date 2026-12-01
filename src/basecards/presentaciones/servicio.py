@@ -22,6 +22,7 @@ from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal
@@ -37,11 +38,23 @@ from basecards.herramientas.conversion import (
 )
 from basecards.herramientas.graficas import graficas_generar, metricas_esperadas
 from basecards.herramientas.metricas import metricas_calcular
+from basecards.herramientas.paquete import paquete_validar
 from basecards.herramientas.pptx_ensamblar import pptx_ensamblar
 from basecards.herramientas.sandbox import runner_desde_entorno
-from basecards.herramientas.skills import ResumenSkill, raiz_skills, skill_validar, skills_listar
+from basecards.herramientas.skills import (
+    ResumenSkill,
+    raiz_skills,
+    skill_descartar_borrador,
+    skill_probar,
+    skill_promover,
+    skill_proponer_borrador,
+    skill_validar,
+    skills_listar,
+)
 from basecards.herramientas.verificacion import documento_verificar_cifras
 from basecards.modelo.config import ROOT
+from basecards.presentaciones.bitacora import BitacoraJSONL
+from basecards.presentaciones.deck_ejemplo import generar_deck_ejemplo
 
 Redaccion = Literal["llm", "plantilla"]
 Estado = Literal[
@@ -82,6 +95,9 @@ class Identidad:
         return rol in self.roles
 
 
+SISTEMA = Identidad("svc-agente-presentaciones", ("sistema",), "plataforma")
+
+
 @dataclass
 class Trabajo:
     """Lo que el portal muestra de una corrida del grafo."""
@@ -104,6 +120,7 @@ class Trabajo:
     ruta_salida: str | None = None
     ruta_pdf: str | None = None
     error: dict[str, Any] | None = None
+    promocion: dict[str, Any] | None = None
     decisiones: list[dict[str, Any]] = field(default_factory=list)
 
     def a_dict(self) -> dict[str, Any]:
@@ -210,9 +227,18 @@ def _convertir_si_hay_sandbox(origen: str, destino: str, *, runner: Any = None) 
 
 
 def dependencias_reales(
-    redaccion: Redaccion, *, sandbox_runner: SandboxRunner | None = None
+    redaccion: Redaccion,
+    *,
+    sandbox_runner: SandboxRunner | None = None,
+    raiz_skills_dir: Path | None = None,
+    bitacora: Path | None = None,
 ) -> PresentacionesDependencies:
-    """Las herramientas de ``basecards.herramientas`` con sus firmas públicas."""
+    """Las herramientas de ``basecards.herramientas`` con sus firmas públicas.
+
+    Aprobar una skill la promueve en el catálogo real (``raiz_skills_dir``) y hace commit y
+    etiqueta en su repositorio (RB-08).
+    """
+    registro = BitacoraJSONL(bitacora) if bitacora else None
     return PresentacionesDependencies(
         skill_validar=skill_validar,
         metricas_calcular=metricas_calcular,
@@ -224,6 +250,13 @@ def dependencias_reales(
         metricas_esperadas=metricas_esperadas,
         llm_factory=_fabrica_llm(redaccion),
         sandbox_runner=sandbox_runner,
+        paquete_validar=paquete_validar,
+        skill_proponer_borrador=partial(skill_proponer_borrador, raiz=raiz_skills_dir),
+        skill_probar=skill_probar,
+        skill_promover=partial(skill_promover, raiz=raiz_skills_dir),
+        skill_descartar=partial(skill_descartar_borrador, raiz=raiz_skills_dir),
+        deck_ejemplo=generar_deck_ejemplo,
+        registrar_decision=registro.registrar if registro else None,
     )
 
 
@@ -248,7 +281,12 @@ class ServicioPresentaciones:
         )
         self._checkpointer = checkpointer or InMemorySaver()
         self._fabrica = fabrica_dependencias or (
-            lambda modo: dependencias_reales(modo, sandbox_runner=self.sandbox_runner)
+            lambda modo: dependencias_reales(
+                modo,
+                sandbox_runner=self.sandbox_runner,
+                raiz_skills_dir=self.raiz_skills,
+                bitacora=self.raiz / "bitacora.jsonl",
+            )
         )
         self._ejecutor = ejecutor or ThreadPoolExecutor(max_workers=2)
         self._num_ctx = num_ctx or _num_ctx_de_settings()
@@ -275,6 +313,7 @@ class ServicioPresentaciones:
                 "user_id": quien.user_id,
                 "roles": list(quien.roles),
                 "area": quien.area,
+                "propietario": trabajo.user_id,
             },
             "max_concurrency": 4,
         }
@@ -380,6 +419,7 @@ class ServicioPresentaciones:
 
     def listar(self, quien: Identidad) -> list[Trabajo]:
         """Los trabajos propios y, para ``lider_riesgo``, los que esperan su aprobación."""
+        self.vencer_pendientes()
         trabajos = []
         for archivo in self.raiz.glob("*/*/trabajo.json"):
             trabajo = self._leer(archivo)
@@ -404,12 +444,15 @@ class ServicioPresentaciones:
     def archivo(self, quien: Identidad, trabajo_id: str, formato: str) -> Path:
         """Ruta del .pptx (publicado o borrador) o del .pdf del trabajo."""
         trabajo = self.obtener(quien, trabajo_id)
-        if formato == "pdf":
+        if formato == "ejemplo":
+            deck = (trabajo.pendiente or {}).get("deck_ejemplo") or {}
+            candidatos = [deck.get("ruta")]
+        elif formato == "pdf":
             candidatos = [trabajo.ruta_pdf]
         elif formato == "pptx":
             candidatos = [trabajo.ruta_salida, trabajo.ruta_pptx]
         else:
-            raise ServicioError("E-PRE-002", "formato debe ser pptx o pdf")
+            raise ServicioError("E-PRE-002", "formato debe ser pptx, pdf o ejemplo")
         for candidato in candidatos:
             if candidato and Path(candidato).is_file():
                 return self._dentro(trabajo, Path(candidato))
@@ -449,8 +492,17 @@ class ServicioPresentaciones:
             raise ServicioError(
                 "E-AUT-003", "solo quien generó el archivo aprueba publicarlo", estado_http=403
             )
+        if trabajo.estado == "aprobacion_skill" and quien.user_id == trabajo.user_id:
+            raise ServicioError(
+                "E-AUT-004", "quien propone la skill no puede aprobarla (S-09)", estado_http=403
+            )
         if decision not in ("aprobar", "solicitar_cambios", "rechazar"):
             raise ServicioError("E-PRE-002", "decisión inválida")
+        return self._reanudar(trabajo, quien, decision, comentarios)
+
+    def _reanudar(
+        self, trabajo: Trabajo, quien: Identidad, decision: str, comentarios: str | None
+    ) -> Trabajo:
         respuesta = {
             "decision": decision,
             "aprobado": decision == "aprobar",
@@ -466,6 +518,30 @@ class ServicioPresentaciones:
             self._guardar(trabajo)
         self._ejecutor.submit(self._correr, trabajo.id, Command(resume=respuesta), quien)
         return trabajo
+
+    def vencer_pendientes(self, ahora: datetime | None = None) -> list[str]:
+        """Marca como ``vencida`` la aprobación de skill que pasó su plazo sin respuesta.
+
+        El grafo termina sin promover y aparta el borrador; la decisión queda en la bitácora
+        a nombre de la cuenta del agente.
+        """
+        momento = ahora or datetime.now(UTC)
+        vencidos = []
+        for archivo in self.raiz.glob("*/*/trabajo.json"):
+            trabajo = self._leer(archivo)
+            if trabajo is None or trabajo.estado != "aprobacion_skill":
+                continue
+            vence = (trabajo.pendiente or {}).get("vence_en")
+            try:
+                plazo = datetime.fromisoformat(str(vence))
+            except ValueError:
+                continue
+            if plazo.tzinfo is None:
+                plazo = plazo.replace(tzinfo=UTC)
+            if plazo <= momento:
+                self._reanudar(trabajo, SISTEMA, "vencida", "Sin respuesta en el plazo")
+                vencidos.append(trabajo.id)
+        return vencidos
 
     # -- ejecución ----------------------------------------------------------
 
@@ -484,6 +560,7 @@ class ServicioPresentaciones:
     def _actualizar(trabajo: Trabajo, resultado: Mapping[str, Any]) -> None:
         trabajo.verificacion = resultado.get("verificacion") or trabajo.verificacion
         trabajo.miniaturas = list(resultado.get("miniaturas") or trabajo.miniaturas)
+        trabajo.promocion = resultado.get("promocion_skill") or trabajo.promocion
         trabajo.ruta_pptx = resultado.get("ruta_pptx") or trabajo.ruta_pptx
         interrupciones = resultado.get("__interrupt__") or []
         if interrupciones:

@@ -1894,6 +1894,27 @@ def skill_revertir(
     )
 
 
+def skill_descartar_borrador(borrador: Path, *, raiz: Path | None = None) -> Path:
+    """Aparta un borrador rechazado a ``borradores/{user_id}/.descartados/`` (queda de evidencia).
+
+    ``skills_listar`` no lee carpetas que empiezan con punto, así que ya no se ofrece.
+    """
+    raiz_base = raiz_skills(raiz)
+    ruta = Path(borrador).expanduser().resolve()
+    if _nombre_logico(ruta)[1] is None or not _dentro_de(ruta, raiz_base / "borradores"):
+        raise SkillError("E-SKL-060", f"{ruta} no es un borrador de {raiz_base / 'borradores'}")
+    descartados = ruta.parent / ".descartados"
+    if not ruta.is_dir():
+        previos = sorted(descartados.glob(f"{ruta.name}-*"))
+        if previos:
+            return previos[-1]
+        raise SkillError("E-SKL-001", f"no existe el borrador {ruta}")
+    descartados.mkdir(exist_ok=True)
+    destino = descartados / f"{ruta.name}-{uuid.uuid4().hex[:8]}"
+    ruta.rename(destino)
+    return destino
+
+
 # ---------------------------------------------------------------------------
 # CLI (compatible con skillctl validate del sandbox)
 # ---------------------------------------------------------------------------

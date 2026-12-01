@@ -122,6 +122,9 @@ aprueba lider_riesgo (S-09), en la misma página.
   **Texto de prueba**.
 - Los archivos quedan en rtefactos/presentaciones/{user_id}/{trabajo}/ (BASECARDS_ARTEFACTOS_DIR),
   con el borrador, las gráficas, lo publicado y 	rabajo.json. No se versionan.
+- **Miniaturas y PDF.** Salen del sandbox sin red (`soffice` y `pdftoppm`). Se construye una vez con
+  `docker build -t bc/sandbox:0.1.0 infra/sandbox` y se activa con `BASECARDS_SANDBOX=docker`.
+  Sin sandbox, la página lo dice y el `.pptx` se descarga igual.
 - Las pausas viven en el checkpointer del proceso: si se reinicia la API (o el portal en modo
   local), un trabajo pendiente ya no se puede aprobar y hay que generarlo otra vez.
 

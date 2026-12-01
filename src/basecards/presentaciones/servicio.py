@@ -38,6 +38,7 @@ from basecards.herramientas.conversion import (
 from basecards.herramientas.graficas import graficas_generar, metricas_esperadas
 from basecards.herramientas.metricas import metricas_calcular
 from basecards.herramientas.pptx_ensamblar import pptx_ensamblar
+from basecards.herramientas.sandbox import runner_desde_entorno
 from basecards.herramientas.skills import ResumenSkill, raiz_skills, skill_validar, skills_listar
 from basecards.herramientas.verificacion import documento_verificar_cifras
 from basecards.modelo.config import ROOT
@@ -242,10 +243,12 @@ class ServicioPresentaciones:
     ) -> None:
         self.raiz = raiz_artefactos(raiz)
         self.raiz_skills = raiz_skills(Path(raiz_skills_dir) if raiz_skills_dir else None)
-        self.sandbox_runner = sandbox_runner
+        self.sandbox_runner = (
+            sandbox_runner if sandbox_runner is not None else runner_desde_entorno(self.raiz)
+        )
         self._checkpointer = checkpointer or InMemorySaver()
         self._fabrica = fabrica_dependencias or (
-            lambda modo: dependencias_reales(modo, sandbox_runner=sandbox_runner)
+            lambda modo: dependencias_reales(modo, sandbox_runner=self.sandbox_runner)
         )
         self._ejecutor = ejecutor or ThreadPoolExecutor(max_workers=2)
         self._num_ctx = num_ctx or _num_ctx_de_settings()

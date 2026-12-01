@@ -241,8 +241,8 @@ El grafo implementado en `src/basecards/agentes/presentaciones/grafo.py` usa `Gr
 
 El flujo se compone de diez pasos:
 
-1. `validar_skill` llama `skill_validar` y detecta borradores o diferencias contra la línea base.
-2. `interrupt_skill` solicita al rol `lider_riesgo` la aprobación de una skill nueva o modificada; el nodo solo construye el payload, sin mover archivos ni escribir en la base.
+1. `validar_skill` llama `skill_validar` y detecta borradores o diferencias contra la línea base. `validar_paquete` compara el paquete con el `schema.json` (DuckDB); si trae campos o categorías nuevas, `proponer_skill` escribe un borrador en `skills/borradores/{user_id}/<nombre>-<versión>/` (RB-07).
+2. `probar_skill` corre `skill_validar` y `skillctl test` (si fallan, no hay pausa); `preparar_aprobacion_skill` arma el diff, el deck de ejemplo verificado, las cifras clave y el vencimiento; `interrupt_skill` solicita al rol `lider_riesgo` la aprobación, sin mover archivos ni escribir en la base, y revisa al reanudar que decida alguien distinto de quien propuso (S-09). La decisión (aprobar, solicitar cambios, rechazar o vencida) queda en la bitácora; al aprobar, `promover_skill` mueve la skill a `aprobadas/`, sube SemVer, recalcula el hash y hace commit y etiqueta `skill/<nombre>@<versión>` (RB-08).
 3. `calcular_metricas` llama `metricas_calcular` con cohorte, MOB y fuente.
 4. `planificar_graficas` distribuye con `Send` las gráficas `volumen_cosecha`, `curvas_over30`, `curvas_ncl` y `fuera_intervalo`; cada worker invoca `graficas_generar`.
 5. `preparar_secciones` lee el apartado de secciones de `SKILL.md` y produce un objetivo por diapositiva.
@@ -258,7 +258,7 @@ Las skills son carpetas con `SKILL.md`, `schema.json`, `metrics.yaml`, `charts.y
 
 La revisión recibe borradores y decisiones de los agentes. El analista aprueba o rechaza el archivo; el líder de riesgo aprueba skills nuevas o modificadas. La respuesta humana se conserva con actor, comentarios, timestamp y decisión. La auditoría registra entrada, salida, usuario, agente, modelo, skill, versión, hashes, decisión y fecha en una estructura append-only (solo adición) con cadena de hashes, y se exporta al SIEM del banco. La observabilidad registra trazas de agente en MLflow, métricas con OpenTelemetry y logs JSON.
 
-La ruta `POST /aprobaciones/{id}` resuelve la aprobación y reanuda el grafo con `Command(resume=...)` y el mismo `thread_id`. El registro de auditoría se referencia en `src/basecards/seguridad/auditoria.py (pendiente / archivo)`.
+La ruta `POST /aprobaciones/{id}` resuelve la aprobación y reanuda el grafo con `Command(resume=...)` y el mismo `thread_id`. En presentaciones, `POST /presentaciones/{id}/decision` hace lo mismo con la identidad de quien decide; la decisión queda en una bitácora JSONL solo de adición con cadena de hashes (`src/basecards/presentaciones/bitacora.py`) hasta que exista la auditoría común. El portal muestra ambas aprobaciones en la página E6 Documentos. El registro de auditoría se referencia en `src/basecards/seguridad/auditoria.py (pendiente / archivo)`.
 
 ### 3.7 Grafo de tarea genérico
 

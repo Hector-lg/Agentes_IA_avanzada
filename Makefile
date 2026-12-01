@@ -6,7 +6,7 @@
 
 COMPOSE := docker compose -f docker-compose.yml
 
-.PHONY: modelos up up-ligero up-ligero-host down logs init smoke demo verificar-auditoria indexar-docs
+.PHONY: modelos up up-ligero up-ligero-host down logs init smoke eval-llm demo verificar-auditoria indexar-docs
 
 # docker compose --profile setup run --rm ollama-pull
 modelos:
@@ -34,21 +34,28 @@ logs:
 
 # docker compose -f docker-compose.yml up -d --wait keycloak
 # python -m basecards.plataforma.rag
-# Alembic y entrenamiento llegan en el issue 15. Si no hay tabla o no
+# Alembic y el entrenamiento no viven en este objetivo. Si no hay tabla o no
 # responde el servidor de embeddings, indexar-docs avisa y sale 0.
 init:
 	$(COMPOSE) up -d --wait keycloak
 	@echo "init: realm basecards importado al arrancar keycloak."
 	python -m basecards.plataforma.rag
-	@echo "init: Alembic y entrenamiento llegan en el issue 15."
+	@echo "init: sin Alembic ni entrenamiento en este objetivo."
 
 # python -m basecards.plataforma.rag
 indexar-docs:
 	python -m basecards.plataforma.rag
 
-# Stub. La verificación del Manual sección 4.13.7 llega en el issue 15.
+# python scripts/smoke.py
+# Manual §4.13.7, filas de plataforma. Sin API, Keycloak u Ollama la prueba
+# queda OMITIDO y el objetivo sale 0.
 smoke:
-	@echo "smoke: stub. La verificacion del Manual seccion 4.13.7 llega en el issue 15."
+	python scripts/smoke.py
+
+# python evals/copiloto/correr.py
+# Tres corridas por caso. Sin Ollama avisa y sale 0.
+eval-llm:
+	python evals/copiloto/correr.py
 
 # docker compose -f docker-compose.yml --profile e2 run --rm mpdc
 # E1 → E2 → E3 con FECHA_CORTE: scoring, Postgres, evento en Redis y K-01. Requiere `make up`,

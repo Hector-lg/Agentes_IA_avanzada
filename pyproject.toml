@@ -62,5 +62,5 @@ target-version = "py313"
 testpaths = ["tests"]
 pythonpath = ["src"]
 markers = [
-    "integracion: requiere Postgres; se salta si no hay AGENT_DB_URL o no conecta",
+    "integracion: requiere infraestructura (Postgres, Docker u Ollama); se omite si no está",
 ]

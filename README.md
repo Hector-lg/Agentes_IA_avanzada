@@ -225,14 +225,14 @@ Agentes_IA_avanzada/
 3. **Pruebas de Calidad:**
    Antes de hacer commit, verifica que el código cumpla con los estándares:
    ```powershell
-# Ruff sobre los archivos que se modificaron
-.\.venv\Scripts\python.exe -m ruff check <archivos-modificados>
+   # Ruff sobre los archivos que se modificaron
+   .\.venv\Scripts\python.exe -m ruff check <archivos-modificados>
 
-# Pruebas unitarias
-.\.venv\Scripts\python.exe -m pytest tests\ -q
-```
+   # Pruebas unitarias
+   .\.venv\Scripts\python.exe -m pytest tests\ -q
+   ```
 
-No ejecutes `ruff format .` sobre todo el repositorio: formatea solo los archivos que cambiaste.
+   No ejecutes `ruff format .` sobre todo el repositorio: formatea solo los archivos que cambiaste.
 
 ---
 

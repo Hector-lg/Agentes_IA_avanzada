@@ -127,17 +127,19 @@ if trabajo["redaccion"] == "plantilla":
 st.html(tema.chips(chips))
 
 if trabajo["estado"] == "en_proceso":
-    st.info(
-        "El agente está calculando, redactando y verificando. Con el LLM tarda unos minutos.",
-        icon=":material/hourglass_top:",
-    )
-    st.button("Actualizar", icon=":material/refresh:")
 
-    @st.fragment(run_every="4s")
+    @st.fragment(run_every="2s")
     def esperar() -> None:
-        """Vuelve a pintar la página cuando el trabajo sale de "en proceso"."""
-        if llamar(backend.obtener, trabajo["id"])["estado"] != "en_proceso":
+        """Barra con la etapa del grafo; vuelve a pintar la página al salir de "en proceso"."""
+        actual = llamar(backend.obtener, trabajo["id"])
+        if actual["estado"] != "en_proceso":
             st.rerun()
+        avance = min(max(float(actual.get("avance") or 0.0), 0.02), 0.98)
+        st.progress(avance, text=f"{actual.get('paso') or 'Iniciando el agente'}…")
+        st.caption(
+            "El agente calcula, grafica, redacta y verifica. Con el LLM tarda unos minutos; "
+            "la página se actualiza sola."
+        )
 
     esperar()
     st.stop()

@@ -129,6 +129,8 @@ def vista(trabajo: Trabajo) -> dict[str, Any]:
         "tiene_pdf": bool(trabajo.ruta_pdf),
         "error": trabajo.error,
         "decisiones": trabajo.decisiones,
+        "paso": trabajo.paso,
+        "avance": trabajo.avance,
         "promocion": promocion or None,
     }
 

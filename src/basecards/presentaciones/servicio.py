@@ -68,6 +68,30 @@ Estado = Literal[
 ]
 ESTADOS_PAUSA = {"aprobacion_publicacion", "aprobacion_skill"}
 ROL_DE_PAUSA = {"aprobacion_publicacion": "analista", "aprobacion_skill": "lider_riesgo"}
+#: Etapas del grafo que el portal muestra en la barra de progreso, en orden.
+PASOS: dict[str, str] = {
+    "validar_skill": "Validando la skill",
+    "validar_paquete": "Revisando el paquete de datos contra la skill",
+    "proponer_skill": "Proponiendo una skill con los campos nuevos",
+    "probar_skill": "Probando la skill propuesta",
+    "preparar_aprobacion_skill": "Armando el deck de ejemplo",
+    "interrupt_skill": "Esperando al líder de riesgo",
+    "registrar_decision_skill": "Registrando la decisión de la skill",
+    "promover_skill": "Aprobando y versionando la skill",
+    "calcular_metricas": "Calculando métricas en DuckDB",
+    "generar_grafica": "Generando gráficas",
+    "preparar_secciones": "Preparando las secciones",
+    "redactar_seccion": "Redactando las secciones",
+    "ensamblar_pptx": "Ensamblando el .pptx",
+    "verificar_cifras": "Verificando cada cifra del deck",
+    "preparar_reintento": "Corrigiendo la redacción",
+    "preparar_revision": "Preparando la revisión",
+    "interrupt_publicacion": "Esperando tu aprobación",
+    "registrar_decision_publicacion": "Registrando tu decisión",
+    "publicar": "Publicando el archivo",
+    "convertir_pdf": "Convirtiendo a PDF",
+}
+_ORDEN_PASOS = list(PASOS)
 TRABAJO_RE = re.compile(r"^[0-9a-f]{32}$")
 COHORTE_RE = re.compile(r"^(?:\d{6}|todas)$")
 NUM_CTX_POR_DEFECTO = 16384
@@ -121,6 +145,8 @@ class Trabajo:
     ruta_pdf: str | None = None
     error: dict[str, Any] | None = None
     promocion: dict[str, Any] | None = None
+    paso: str | None = None
+    avance: float = 0.0
     decisiones: list[dict[str, Any]] = field(default_factory=list)
 
     def a_dict(self) -> dict[str, Any]:
@@ -548,12 +574,29 @@ class ServicioPresentaciones:
     def _correr(self, trabajo_id: str, entrada: Any, quien: Identidad) -> None:
         trabajo = self._buscar(trabajo_id)
         grafo = self._grafo(trabajo.redaccion)
+        config = self._config(trabajo, quien)
         try:
-            resultado = grafo.invoke(entrada, config=self._config(trabajo, quien))
+            interrupciones: Any = None
+            # stream en lugar de invoke: cada nodo terminado avanza la barra del portal.
+            for actualizacion in grafo.stream(entrada, config=config, stream_mode="updates"):
+                for nodo, valor in actualizacion.items():
+                    if nodo == "__interrupt__":
+                        interrupciones = valor
+                    elif nodo in PASOS:
+                        self._marcar_paso(trabajo, nodo)
+            resultado = dict(grafo.get_state(config).values)
+            if interrupciones:
+                resultado["__interrupt__"] = list(interrupciones)
         except Exception as exc:  # noqa: BLE001 - el trabajo queda en error, no el proceso
             resultado = {"error": {"codigo": "E-GRA-001", "mensaje": str(exc), "origen": "grafo"}}
         with self._candado:
             self._actualizar(trabajo, resultado)
+            self._guardar(trabajo)
+
+    def _marcar_paso(self, trabajo: Trabajo, nodo: str) -> None:
+        with self._candado:
+            trabajo.paso = PASOS[nodo]
+            trabajo.avance = max(trabajo.avance, (_ORDEN_PASOS.index(nodo) + 1) / len(PASOS))
             self._guardar(trabajo)
 
     @staticmethod

@@ -189,3 +189,16 @@ def ana_identidad():
     from basecards.presentaciones.servicio import Identidad
 
     return Identidad("u-1", ("analista",), "riesgo")
+
+
+def test_en_proceso_muestra_la_barra_de_progreso(local, servicio, monkeypatch):
+    class SinCorrer:
+        def submit(self, fn, *args, **kwargs):
+            return None
+
+    monkeypatch.setattr(servicio, "_ejecutor", SinCorrer())
+    at = _generar(local)
+
+    assert not at.exception
+    assert at.get("progress"), "falta la barra de progreso"
+    assert "Iniciando el agente" in at.get("progress")[0].proto.text

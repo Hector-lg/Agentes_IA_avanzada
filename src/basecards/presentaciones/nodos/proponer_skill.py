@@ -307,6 +307,7 @@ def crear_nodos_skill(dependencias: Any) -> dict[str, Callable[..., Any]]:
                     {
                         "id": f"{_thread_id(config)}:skill:{_nombre(state['skill'])}"
                         f"@{skill.get('version')}",
+                        "run_id": _thread_id(config),
                         "tipo": "aprobacion_skill",
                         "decision": decision.get("decision"),
                         "actor": decision.get("aprobador_id"),

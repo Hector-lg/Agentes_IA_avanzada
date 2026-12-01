@@ -53,7 +53,11 @@ from basecards.herramientas.skills import (
 )
 from basecards.herramientas.verificacion import documento_verificar_cifras
 from basecards.modelo.config import ROOT
-from basecards.presentaciones.bitacora import BitacoraJSONL
+from basecards.presentaciones.bitacora import (
+    BitacoraJSONL,
+    RegistroDecision,
+    RegistroDecisionCompuesto,
+)
 from basecards.presentaciones.deck_ejemplo import generar_deck_ejemplo
 
 Redaccion = Literal["llm", "plantilla"]
@@ -258,13 +262,19 @@ def dependencias_reales(
     sandbox_runner: SandboxRunner | None = None,
     raiz_skills_dir: Path | None = None,
     bitacora: Path | None = None,
+    registrador_decision: RegistroDecision | Callable[[Mapping[str, Any]], Any] | None = None,
 ) -> PresentacionesDependencies:
     """Las herramientas de ``basecards.herramientas`` con sus firmas públicas.
 
     Aprobar una skill la promueve en el catálogo real (``raiz_skills_dir``) y hace commit y
     etiqueta en su repositorio (RB-08).
     """
-    registro = BitacoraJSONL(bitacora) if bitacora else None
+    registro = registrador_decision
+    if registro is None and bitacora:
+        registro = RegistroDecisionCompuesto(BitacoraJSONL(bitacora))
+    registrar = None
+    if registro is not None:
+        registrar = registro.registrar if hasattr(registro, "registrar") else registro
     return PresentacionesDependencies(
         skill_validar=skill_validar,
         metricas_calcular=metricas_calcular,
@@ -282,7 +292,7 @@ def dependencias_reales(
         skill_promover=partial(skill_promover, raiz=raiz_skills_dir),
         skill_descartar=partial(skill_descartar_borrador, raiz=raiz_skills_dir),
         deck_ejemplo=generar_deck_ejemplo,
-        registrar_decision=registro.registrar if registro else None,
+        registrar_decision=registrar,
     )
 
 
@@ -299,19 +309,24 @@ class ServicioPresentaciones:
         sandbox_runner: SandboxRunner | None = None,
         ejecutor: Executor | None = None,
         num_ctx: int | None = None,
+        registrador_auditoria: Callable[[Mapping[str, Any]], Any] | None = None,
     ) -> None:
         self.raiz = raiz_artefactos(raiz)
         self.raiz_skills = raiz_skills(Path(raiz_skills_dir) if raiz_skills_dir else None)
         self.sandbox_runner = (
             sandbox_runner if sandbox_runner is not None else runner_desde_entorno(self.raiz)
         )
-        self._checkpointer = checkpointer or InMemorySaver()
+        self._checkpointer = checkpointer if checkpointer is not None else InMemorySaver()
+        self._registrador_decision = RegistroDecisionCompuesto(
+            BitacoraJSONL(self.raiz / "bitacora.jsonl"), registrador_auditoria
+        )
         self._fabrica = fabrica_dependencias or (
             lambda modo: dependencias_reales(
                 modo,
                 sandbox_runner=self.sandbox_runner,
                 raiz_skills_dir=self.raiz_skills,
                 bitacora=self.raiz / "bitacora.jsonl",
+                registrador_decision=self._registrador_decision,
             )
         )
         self._ejecutor = ejecutor or ThreadPoolExecutor(max_workers=2)

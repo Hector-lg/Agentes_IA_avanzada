@@ -43,6 +43,7 @@ Las tres abren en `http://localhost:8501`. Los tableros del MPDC siguen corriend
 | `DIR_PREDICCIONES` | Salidas de E2 (`{corte}/predicciones.parquet` y el evento) | `data/predicciones` |
 | `MPDC_DIR_MODELOS` | Bundles del MPDC y `champion.json` | `artefactos/modelos/mpdc` |
 | `PORTAL_API_URL` | API de la plataforma | `http://localhost:8000` |
+| `BANDEJA_TICKETS` | SQLite de la bandeja E4 (Agente de Soporte) | `data/tickets/bandeja.sqlite3` |
 
 ## Login y roles
 
@@ -64,6 +65,7 @@ Cada usuario ve solo las páginas de sus roles (tabla RBAC del Manual §3.4, en
 |---|---|---|---|
 | Inicio e Ingesta | sí | sí | — |
 | Tableros del MPDC | sí | — | — |
+| Tickets (E4) | sí | — | — |
 | Documentos (E6) | sí | — | — |
 
 Un usuario sin ningún rol de la plataforma (por ejemplo, una cuenta de servicio) ve "Sin acceso".
@@ -84,8 +86,9 @@ Las páginas que todavía no existen aparecen atenuadas, con la marca "pronto".
 | E1 | Ingesta | Archivo, esquema y huellas del corte, y los hallazgos de la validación | `basecards.portal.resumen` |
 | E2 | Curvas de vintage | Curva observada contra la esperada y cohortes fuera de la banda | `basecards.modelo.consultas` |
 | E2 | Riesgo × rentabilidad | Mapa de estrategias, ranking y calidad del modelo | `basecards.modelo.consultas` |
+| E4 | Tickets | Hallazgos K-01, bandeja local, feedback útil/no útil y dictamen | `basecards.portal.soporte_vista` |
 | E6 | Documentos | Generar una presentación con una skill, verificación, miniaturas, descarga y aprobación | API `/presentaciones` (`basecards.presentaciones.servicio`) |
-| E4, E5, E7 | Tickets, Chat y copiloto, Auditoría | Pronto | — |
+| E5, E7 | Chat y copiloto, Auditoría | Pronto | — |
 
 **Inicio.** Sigue el diseño del equipo, de arriba abajo:
 
@@ -94,8 +97,8 @@ Las páginas que todavía no existen aparecen atenuadas, con la marca "pronto".
 - **Indicadores.** Son cuatro: filas ingeridas, reglas con hallazgos (de las 29 de E1, sin contar
   N-01), cohortes fuera del intervalo (K-01) y predicciones del MPDC.
 - **Pipeline de este corte.** Cada etapa dice quién la hace (código, ML, LLM o persona), su estado
-  y cuánto tardó. E3 queda completa al correr K-01; lo grave pasa a E7, revisión humana. E4 sigue
-  pendiente hasta que el Agente de Soporte publique sus tickets.
+  y cuánto tardó. E3 queda completa al correr K-01; lo grave pasa a E7, revisión humana. E4 pasa a
+  completo cuando hay tickets en la bandeja (página **Tickets**).
 - **Requiere tu atención.** Lista las etapas por correr, con su comando, y los hallazgos graves de
   E1 y K-01, del más grave al menos.
 - **Actividad reciente.** Lo que publicó cada etapa (ingesta, validación, champion y scoring), con
@@ -147,10 +150,22 @@ tema no cubre (tarjetas, chips, insignias y navegación). Todo texto que llega d
 `html.escape`. Para cambiar un color se tocan los dos archivos; `tests/portal/test_tema.py` revisa
 que coincidan.
 
+### Probar Tickets (E4)
+
+Con predicciones publicadas (`data/predicciones/{corte}/predicciones.parquet`):
+
+```powershell
+$env:PORTAL_SIN_LOGIN = "1"
+.\.venv\Scripts\python.exe -m basecards.portal
+```
+
+Abre http://localhost:8501 → **`E4` Tickets** → **Generar / actualizar tickets** → feedback en
+**Mis tickets**. Sin Keycloak usa el rol `analista`.
+
 ## Lo que sigue
 
 Cada punto es un PR chico desde main y ocupa su lugar en la barra lateral:
 
-1. **E4 Tickets.** La bandeja "Mis tickets" del Agente de Soporte, con feedback útil / no útil.
+1. ~~**E4 Tickets.**~~
 2. **E5 Chat y copiloto.** El chat con el Copiloto y la bandeja de aprobaciones.
 3. **E7 Auditoría.** La bitácora de decisiones y publicaciones.

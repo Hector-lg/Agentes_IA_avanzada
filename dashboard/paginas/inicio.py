@@ -62,7 +62,10 @@ def dictamen(r: resumen.Resumen, usuario: sesion.Usuario | None) -> None:
         acciones = der.container(horizontal=True, horizontal_alignment="right")
         with acciones.container(key="bc-boton-sec", width="content"):
             st.page_link("paginas/ingesta.py", label="Ver hallazgos E1")
-        if usuario is not None and usuario.puede("mpdc_vintage"):
+        if usuario is not None and usuario.puede("tickets") and graves:
+            with acciones.container(key="bc-boton-pri", width="content"):
+                st.page_link("paginas/tickets.py", label="Abrir tickets")
+        elif usuario is not None and usuario.puede("mpdc_vintage"):
             with acciones.container(key="bc-boton-pri", width="content"):
                 st.page_link("paginas/mpdc_vintage.py", label="Curvas fuera de banda")
 

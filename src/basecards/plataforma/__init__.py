@@ -10,6 +10,7 @@ código (PRD §8.1).
 
 from __future__ import annotations
 
+from basecards.plataforma.aprobacion import encolar, esperar_aprobacion, reanudar
 from basecards.plataforma.auditoria import exportar_jsonl, registrar, verificar_cadena
 from basecards.plataforma.config import Perfil, PerfilHardware, Settings, obtener_settings
 from basecards.plataforma.contexto import RunContext, thread_id
@@ -49,7 +50,9 @@ __all__ = [
     "crear_checkpointer",
     "crear_embeddings",
     "crear_store",
+    "encolar",
     "ensamblar_contexto",
+    "esperar_aprobacion",
     "estado_inicial",
     "exportar_jsonl",
     "herramienta_segura",
@@ -57,6 +60,7 @@ __all__ = [
     "leer_tokens",
     "obtener_settings",
     "olvidar_preferencias",
+    "reanudar",
     "registrar",
     "thread_id",
     "verificar_cadena",

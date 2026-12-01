@@ -1,6 +1,8 @@
-"""Rutas del Copiloto y el stub de aprobaciones (issue 08).
+"""Rutas del Copiloto (issue 08) y la reanudación de aprobaciones (issue 13).
 
 La identidad sale del JWT. Un hilo de otro usuario responde 404.
+Una aprobación desconocida responde 404; el detalle de la cola está en
+``tests/api/test_aprobaciones.py``.
 """
 
 from __future__ import annotations
@@ -97,6 +99,7 @@ def test_ventana_insuficiente_deja_los_agentes_en_503(fabrica, firmar) -> None:
         )
         aprobacion = cliente.post(
             f"/aprobaciones/{uuid4()}",
+            json={"decision": "aprobar"},
             headers=_cabecera(credencial),
         )
         salud = cliente.get("/health")
@@ -109,17 +112,21 @@ def test_ventana_insuficiente_deja_los_agentes_en_503(fabrica, firmar) -> None:
 
 def test_aprobacion_sin_credencial_responde_401(fabrica) -> None:
     with fabrica() as cliente:
-        respuesta = cliente.post(f"/aprobaciones/{uuid4()}")
+        respuesta = cliente.post(
+            f"/aprobaciones/{uuid4()}",
+            json={"decision": "aprobar"},
+        )
     assert respuesta.status_code == 401
 
 
-def test_aprobacion_autenticada_responde_501(fabrica, firmar) -> None:
+def test_aprobacion_desconocida_responde_404(fabrica, firmar) -> None:
     with fabrica() as cliente:
         respuesta = cliente.post(
             f"/aprobaciones/{uuid4()}",
+            json={"decision": "aprobar"},
             headers=_cabecera(firmar()),
         )
-    assert respuesta.status_code == 501
+    assert respuesta.status_code == 404
 
 
 def test_score_cohorte_exige_jwt_y_sin_mpdc_responde_503(fabrica, firmar) -> None:

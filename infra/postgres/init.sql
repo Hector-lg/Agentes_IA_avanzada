@@ -9,6 +9,9 @@
 -- bc_auditor solo lee, bc_agente no tiene privilegios. Un trigger rechaza
 -- UPDATE y DELETE. Un volumen ya inicializado no reejecuta este script:
 -- hay que aplicarlo a mano como bc_admin o recrear el volumen.
+-- La tabla `aprobaciones_pendientes` (issue 13) también es de bc_admin.
+-- bc_app inserta, lee y actualiza el estado. bc_auditor solo lee.
+-- bc_agente no tiene privilegios. No es append-only.
 -- La base `keycloak` (issue 06). En un volumen ya inicializado este script
 -- no vuelve a correr: el one-shot keycloak-db-init la crea si falta.
 
@@ -72,6 +75,23 @@ CREATE TRIGGER auditoria_sin_update_delete
     BEFORE UPDATE OR DELETE ON auditoria
     FOR EACH ROW
     EXECUTE FUNCTION auditoria_rechazar_mutacion();
+
+-- Cola de revisión humana (issue 13). El estado pasa de pendiente a
+-- aprobada o rechazada. No hay trigger anti-UPDATE: no es la bitácora.
+CREATE TABLE IF NOT EXISTS aprobaciones_pendientes (
+    id text PRIMARY KEY,
+    thread_id text NOT NULL,
+    agente text NOT NULL,
+    rol_requerido text NOT NULL,
+    payload jsonb NOT NULL,
+    estado text NOT NULL,
+    resuelto_por text,
+    resuelto_en timestamptz
+);
+
+REVOKE ALL ON TABLE aprobaciones_pendientes FROM PUBLIC, bc_agente;
+GRANT INSERT, SELECT, UPDATE ON TABLE aprobaciones_pendientes TO bc_app;
+GRANT SELECT ON TABLE aprobaciones_pendientes TO bc_auditor;
 
 CREATE SCHEMA IF NOT EXISTS agente AUTHORIZATION bc_agente;
 

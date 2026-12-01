@@ -87,20 +87,27 @@ def test_sin_login_configurado_explica_como_arrancarlo(portal):
     assert "python -m basecards.portal" in at.error[0].value
 
 
-def test_inicio_muestra_el_flujo_del_corte(portal):
+def test_inicio_con_el_diseno_del_equipo(portal):
     portal.user = claims("analista")
     at = portal.run()
     assert not at.exception
-    assert at.title[0].value == "Base Cards"
-    assert f"Corte {CORTE}: E1 → E2 → E3" in [s.value for s in at.subheader]
-    texto = _texto(at)
-    for titulo in ("E1 · Ingesta y validación", "E2 · Curva esperada (MPDC)", "E3 · Agente de"):
-        assert titulo in texto
-    metricas = {m.label: m.value for m in at.metric}
-    assert metricas["Filas"] == "1,234"
-    assert int(metricas["Hallazgos K-01"]) > 0
+    assert at.title[0].value == f"Corte {CORTE} · Base Cards"
+    html = _html(at)
+    for pieza in (
+        "Dictamen del corte</p><h2>Apto para reportes</h2>",
+        '<p class="bc-ceja">Filas ingeridas</p><div class="bc-valor">1,234</div>',
+        '<div class="bc-valor">3 <small>de 29</small></div>',  # C-02, P-03 y R-10
+        "<h3>Pipeline de este corte</h3>",
+        "<b>Revisión humana</b>",
+        "<h3>Requiere tu atención</h3>",
+        "R-10 · STRATEGY_SEGMENT fuera del catálogo de su familia",
+        "Ingesta guardó base_cards.csv (1,234 filas)",
+        f"Fecha de corte {CORTE}",
+    ):
+        assert pieza in html
+    assert "Datos sintéticos" not in html
     assert "**Postgres**" in [m.value for m in at.markdown]
-    assert _enlaces(at) == ["Curvas de vintage", "Riesgo × rentabilidad", *NAV_TABLEROS]
+    assert _enlaces(at) == ["Ver hallazgos E1", "Curvas fuera de banda", *NAV_TABLEROS]
     assert not at.info
 
 
@@ -180,9 +187,8 @@ def test_auditor_no_ve_los_tableros(portal):
     portal.user = claims("auditor")
     at = portal.run()
     assert not at.exception
-    assert at.title[0].value == "Base Cards"
-    assert at.metric
-    assert _enlaces(at) == ["`E0` Inicio", "`E1` Ingesta"]
+    assert at.title[0].value == f"Corte {CORTE} · Base Cards"
+    assert _enlaces(at) == ["Ver hallazgos E1", "`E0` Inicio", "`E1` Ingesta"]
     with pytest.raises(ValueError, match="Could not find a navigation page"):
         at.switch_page("paginas/mpdc_vintage.py")  # la página ni siquiera existe para su rol
 
@@ -199,7 +205,7 @@ def test_modo_local_sin_login(portal, monkeypatch):
     del portal.secrets["auth"]
     at = portal.run()
     assert not at.exception
-    assert at.title[0].value == "Base Cards"
+    assert at.title[0].value == f"Corte {CORTE} · Base Cards"
     assert "Modo local sin login" in at.sidebar.warning[0].value
     assert not at.sidebar.button
     assert portal.tokens == []

@@ -79,27 +79,30 @@ Las páginas que todavía no existen aparecen atenuadas, con la marca "pronto".
 
 | Etapa | Página | Qué muestra | Fuente |
 |---|---|---|---|
-| E0 | Inicio | Estado del corte E1 → E2 → E3 y de los servicios | `basecards.portal.estado` |
+| E0 | Inicio | Dictamen del corte, indicadores, pipeline, pendientes, actividad y servicios | `basecards.portal.resumen` |
 | E1 | Ingesta | Archivo, esquema y huellas del corte, y los hallazgos de la validación | `basecards.portal.resumen` |
 | E2 | Curvas de vintage | Curva observada contra la esperada y cohortes fuera de la banda | `basecards.modelo.consultas` |
 | E2 | Riesgo × rentabilidad | Mapa de estrategias, ranking y calidad del modelo | `basecards.modelo.consultas` |
 | E4–E7 | Tickets, Chat y copiloto, Documentos, Auditoría | Pronto | — |
 
-**Inicio.** Una tarjeta por etapa, con su estado (Listo, Revisar o Pendiente). Si una etapa falta,
-la tarjeta muestra el comando que la completa.
+**Inicio.** Sigue el diseño del equipo, de arriba abajo:
 
-- **E1:** filas del corte, dictamen y hallazgos de la validación, de `manifest.json` y
-  `hallazgos_e1.json`.
-- **E2:** predicciones publicadas, el modelo que puntuó y el % fuera de la banda en las filas
-  nuevas, del evento `predicciones_listas`. Si el champion cambió después del scoring, pide volver
-  a puntuar.
-- **E3:** hallazgos K-01 del Agente de Soporte (`comparar_curva_esperada` del Integrante 2) sobre
-  `predicciones.parquet`. Con el corte real tarda ~1.5 s y da 24 hallazgos (1 crítica, 2 alta y
-  21 media).
+- **Dictamen del corte.** Es el de la validación E1 (apto o no apto para reportes), con los
+  hallazgos graves (críticos o altos) de E1 y K-01. Sus botones llevan a la ingesta y a las curvas.
+- **Indicadores.** Son cuatro: filas ingeridas, reglas con hallazgos (de las 29 de E1, sin contar
+  N-01), cohortes fuera del intervalo (K-01) y predicciones del MPDC.
+- **Pipeline de este corte.** Cada etapa dice quién la hace (código, ML, LLM o persona), su estado
+  y cuánto tardó. E3 queda completa al correr K-01; lo grave pasa a E7, revisión humana. E4 sigue
+  pendiente hasta que el Agente de Soporte publique sus tickets.
+- **Requiere tu atención.** Lista las etapas por correr, con su comando, y los hallazgos graves de
+  E1 y K-01, del más grave al menos.
+- **Actividad reciente.** Lo que publicó cada etapa (ingesta, validación, champion y scoring), con
+  la huella SHA-256 del archivo.
+- **Servicios.** `/health` de la plataforma y `/salud` del MPDC, que no piden JWT. **Tu sesión**
+  confirma que la API acepta el token del usuario (`GET /modelo`, que sí lo pide).
 
-En **Servicios** el inicio consulta `/health` de la plataforma (Postgres, Redis, Ollama y MLflow)
-y `/salud` del MPDC, que no piden JWT. **Tu sesión** confirma que la API acepta el token del usuario
-(`GET /modelo`, que sí lo pide). Si la API no responde, dice cómo levantarla.
+Con el corte real, K-01 tarda ~0.2 s y da 24 hallazgos (1 crítica, 2 alta y 21 media). Si el
+nombre del CSV dice "sintetica", el inicio lo marca con el chip **Datos sintéticos**.
 
 ## Diseño
 

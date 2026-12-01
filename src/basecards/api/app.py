@@ -26,6 +26,7 @@ from basecards.api.rutas_copiloto import router as router_copiloto
 from basecards.api.rutas_mpdc import Estado as EstadoMPDC
 from basecards.api.rutas_mpdc import estado_desde_entorno
 from basecards.api.rutas_mpdc import router as router_mpdc
+from basecards.api.rutas_presentaciones import router as router_presentaciones
 from basecards.api.rutas_salud import SONDAS, Sonda
 from basecards.api.rutas_salud import router as router_salud
 from basecards.plataforma.config import Settings, obtener_settings
@@ -83,10 +84,12 @@ def crear_app(
     clave_jwt: Any | None = None,
     mpdc: EstadoMPDC | None = None,
     cargar_mpdc: bool = False,
+    presentaciones: Any | None = None,
 ) -> FastAPI:
     """Construye la API. ``clave_jwt`` solo la usan las pruebas, en lugar del JWKS.
 
     ``mpdc`` fija el estado del MPDC (pruebas); ``cargar_mpdc`` lo carga al arrancar.
+    ``presentaciones`` inyecta el servicio E6; sin él se crea al primer uso.
     """
     aplicacion = FastAPI(title="Base Cards", lifespan=_lifespan)
     aplicacion.state.settings = settings or obtener_settings()
@@ -99,6 +102,8 @@ def crear_app(
     aplicacion.include_router(router_salud)
     aplicacion.include_router(router_copiloto)
     aplicacion.include_router(router_aprobaciones)
+    aplicacion.state.presentaciones = presentaciones
+    aplicacion.include_router(router_presentaciones)
     montar_score_cohorte(aplicacion, mpdc, cargar=cargar_mpdc)
     return aplicacion
 

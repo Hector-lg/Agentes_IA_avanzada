@@ -1,6 +1,13 @@
 #!/bin/bash
-# Sustituye los placeholders del realm y arranca Keycloak en modo desarrollo.
+# Sustituye los placeholders del realm, lo carga y arranca Keycloak en modo desarrollo.
 # El JSON versionado no lleva el secreto del cliente ni la contraseña resueltos.
+#
+# Carga de roles y usuarios en cada arranque: `kc.sh import --override true` reemplaza el realm
+# `basecards` con el JSON versionado. `--import-realm` solo lo importa si no existe, y como
+# Keycloak guarda el realm en Postgres, sin esto los cambios al JSON (roles, usuarios, duración
+# de la sesión) nunca llegaban al Keycloak que ya corría. Los usuarios llevan `id` fijo para que
+# su `sub` no cambie entre arranques (los trabajos de E6 se guardan por `sub`). Un usuario creado
+# a mano en la consola se pierde al reiniciar: los usuarios se dan de alta en el JSON.
 set -euo pipefail
 
 src=/opt/keycloak/import-src/realm-basecards.json
@@ -26,4 +33,5 @@ contenido=${contenido//\$\{OIDC_REDIRECT_URI\}/$OIDC_REDIRECT_URI}
 contenido=${contenido//\$\{DEV_USER_PASSWORD\}/$DEV_USER_PASSWORD}
 printf '%s\n' "$contenido" > "$dst"
 
-exec /opt/keycloak/bin/kc.sh start-dev --import-realm
+/opt/keycloak/bin/kc.sh import --file "$dst" --override true
+exec /opt/keycloak/bin/kc.sh start-dev

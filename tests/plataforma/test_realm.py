@@ -31,8 +31,12 @@ USUARIOS_HUMANOS = {
     "analista2": "analista",
     "lider1": "lider_riesgo",
     "auditor1": "auditor",
+    "dueno1": "dueno_datos",
     "admin1": "admin",
 }
+
+#: Una jornada: el access token dura lo mismo que la sesión porque `st.login` no lo renueva.
+JORNADA = 8 * 60 * 60
 
 PASSWORD = "${DEV_USER_PASSWORD}"
 
@@ -101,7 +105,31 @@ def test_script_resuelve_dev_user_password() -> None:
     assert "DEV_USER_PASSWORD=cambiar_me" in texto
     assert "OIDC_CLIENT_SECRET" in texto
     assert "OIDC_REDIRECT_URI" in texto
-    assert "start-dev --import-realm" in texto
+    # Cada arranque reemplaza el realm con el JSON: los roles y usuarios versionados siempre
+    # son los que están en Keycloak, aunque el realm ya exista en Postgres.
+    assert 'kc.sh import --file "$dst" --override true' in texto
+    assert texto.rstrip().endswith("exec /opt/keycloak/bin/kc.sh start-dev")
+
+
+def test_sesion_de_una_jornada() -> None:
+    realm = _realm()
+    assert realm["accessTokenLifespan"] == JORNADA
+    assert realm["ssoSessionIdleTimeout"] == JORNADA
+    assert realm["ssoSessionMaxLifespan"] == JORNADA
+
+
+def test_salir_regresa_al_portal() -> None:
+    # "+" reutiliza las redirect URIs: Streamlit manda /oauth2callback como
+    # post_logout_redirect_uri y Keycloak 26 la rechaza si no está permitida.
+    assert _cliente(_realm())["attributes"]["post.logout.redirect.uris"] == "+"
+
+
+def test_usuarios_con_id_fijo() -> None:
+    # El reimport en cada arranque no debe cambiar el `sub`: E6 guarda los trabajos por él.
+    usuarios = _realm()["users"]
+    ids = [u.get("id") for u in usuarios]
+    assert all(ids)
+    assert len(set(ids)) == len(ids)
 
 
 def test_src_no_fija_usuarios_de_prueba() -> None:

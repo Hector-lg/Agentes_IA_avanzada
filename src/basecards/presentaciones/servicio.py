@@ -17,6 +17,7 @@ import json
 import os
 import re
 import threading
+import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Executor, ThreadPoolExecutor
@@ -103,6 +104,11 @@ _ORDEN_PASOS = list(PASOS)
 TRABAJO_RE = re.compile(r"^[0-9a-f]{32}$")
 COHORTE_RE = re.compile(r"^(?:\d{6}|todas)$")
 NUM_CTX_POR_DEFECTO = 16384
+ESCRITURA_INTENTOS = 60
+ESCRITURA_ESPERA_S = 0.05
+LECTURA_INTENTOS = 20
+#: Segundos sin actualizarse para dar por muerto un trabajo que este proceso no corre.
+ESPERA_SIN_HILO_S = 120
 
 
 class ServicioError(Exception):
@@ -340,6 +346,7 @@ class ServicioPresentaciones:
         self._num_ctx = num_ctx or _num_ctx_de_settings()
         self._grafos: dict[str, Any] = {}
         self._candado = threading.RLock()
+        self._activos: set[str] = set()
 
     # -- grafo ------------------------------------------------------------
 
@@ -375,21 +382,72 @@ class ServicioPresentaciones:
             raise ServicioError("E-PRE-001", f"user_id inválido '{user_id}'")
         return self.raiz / user_id / trabajo_id
 
-    def _guardar(self, trabajo: Trabajo) -> None:
+    def _guardar(self, trabajo: Trabajo, *, intentos: int = ESCRITURA_INTENTOS) -> None:
+        """Escribe ``trabajo.json`` de forma atómica.
+
+        En Windows, ``replace`` falla con ``PermissionError`` mientras otro hilo (el portal,
+        que consulta cada 2 s) tiene el archivo abierto. Se reintenta unos instantes en lugar
+        de dejar el trabajo atorado en "en proceso".
+        """
         trabajo.actualizado = _ahora()
         carpeta = self._carpeta(trabajo.user_id, trabajo.id)
         carpeta.mkdir(parents=True, exist_ok=True)
-        temporal = carpeta / "trabajo.json.tmp"
+        temporal = carpeta / f"trabajo.json.{uuid.uuid4().hex[:8]}.tmp"
         temporal.write_text(
             json.dumps(trabajo.a_dict(), ensure_ascii=False, indent=2), encoding="utf-8"
         )
-        temporal.replace(carpeta / "trabajo.json")
+        try:
+            for intento in range(intentos):
+                try:
+                    os.replace(temporal, carpeta / "trabajo.json")
+                    return
+                except PermissionError:
+                    if intento == intentos - 1:
+                        raise
+                    time.sleep(ESCRITURA_ESPERA_S)
+        finally:
+            temporal.unlink(missing_ok=True)
 
     def _leer(self, archivo: Path) -> Trabajo | None:
+        for intento in range(LECTURA_INTENTOS):
+            try:
+                return Trabajo.de_dict(json.loads(archivo.read_text(encoding="utf-8")))
+            except PermissionError:
+                # Se está reemplazando justo ahora: un instante después ya está.
+                time.sleep(ESCRITURA_ESPERA_S)
+            except FileNotFoundError:
+                return None
+            except (OSError, ValueError, TypeError):
+                return None
+        return None
+
+    def _sin_atorar(self, trabajo: Trabajo) -> Trabajo:
+        """Un trabajo "en proceso" que ya nadie corre pasa a error en lugar de girar sin fin.
+
+        Pasa si el proceso se reinició a media corrida o si el hilo murió. Se espera un rato
+        desde la última actualización por si lo corre otro proceso del mismo servicio.
+        """
+        if trabajo.estado != "en_proceso" or trabajo.id in self._activos:
+            return trabajo
         try:
-            return Trabajo.de_dict(json.loads(archivo.read_text(encoding="utf-8")))
-        except (OSError, ValueError, TypeError):
-            return None
+            ultima = datetime.fromisoformat(trabajo.actualizado)
+        except ValueError:
+            return trabajo
+        if (datetime.now(UTC) - ultima).total_seconds() < ESPERA_SIN_HILO_S:
+            return trabajo
+        with self._candado:
+            if trabajo.id in self._activos:
+                return trabajo
+            trabajo.estado = "error"
+            trabajo.error = {
+                "codigo": "E-PRE-007",
+                "mensaje": "el trabajo se interrumpió (por ejemplo, al reiniciar el portal); "
+                "genéralo de nuevo",
+                "origen": "servicio",
+                "reintentable": True,
+            }
+            self._guardar(trabajo)
+        return trabajo
 
     def _buscar(self, trabajo_id: str) -> Trabajo:
         if not TRABAJO_RE.fullmatch(trabajo_id):
@@ -563,6 +621,7 @@ class ServicioPresentaciones:
         }
         trabajo.ruta_pptx = entrada["ruta_pptx"]
         self._guardar(trabajo)
+        self._activos.add(trabajo.id)
         self._ejecutor.submit(self._correr, trabajo.id, entrada, quien)
         return trabajo
 
@@ -574,6 +633,7 @@ class ServicioPresentaciones:
             trabajo = self._leer(archivo)
             if trabajo is None:
                 continue
+            trabajo = self._sin_atorar(trabajo)
             propio = trabajo.user_id == quien.user_id
             revisa = quien.tiene("lider_riesgo") and trabajo.estado == "aprobacion_skill"
             if propio or revisa:
@@ -582,7 +642,7 @@ class ServicioPresentaciones:
 
     def obtener(self, quien: Identidad, trabajo_id: str) -> Trabajo:
         """El trabajo si es del usuario o si espera su aprobación; si no, 404."""
-        trabajo = self._buscar(trabajo_id)
+        trabajo = self._sin_atorar(self._buscar(trabajo_id))
         propio = trabajo.user_id == quien.user_id
         revisa = quien.tiene("lider_riesgo") and trabajo.estado == "aprobacion_skill"
         if not (propio or revisa):
@@ -665,6 +725,7 @@ class ServicioPresentaciones:
             trabajo.estado = "en_proceso"
             trabajo.pendiente = None
             self._guardar(trabajo)
+        self._activos.add(trabajo.id)
         self._ejecutor.submit(self._correr, trabajo.id, Command(resume=respuesta), quien)
         return trabajo
 
@@ -695,6 +756,12 @@ class ServicioPresentaciones:
     # -- ejecución ----------------------------------------------------------
 
     def _correr(self, trabajo_id: str, entrada: Any, quien: Identidad) -> None:
+        try:
+            self._correr_grafo(trabajo_id, entrada, quien)
+        finally:
+            self._activos.discard(trabajo_id)
+
+    def _correr_grafo(self, trabajo_id: str, entrada: Any, quien: Identidad) -> None:
         trabajo = self._buscar(trabajo_id)
         grafo = self._grafo(trabajo.redaccion)
         config = self._config(trabajo, quien)
@@ -720,7 +787,11 @@ class ServicioPresentaciones:
         with self._candado:
             trabajo.paso = PASOS[nodo]
             trabajo.avance = max(trabajo.avance, (_ORDEN_PASOS.index(nodo) + 1) / len(PASOS))
-            self._guardar(trabajo)
+            try:
+                # La barra es solo informativa: si no se pudo escribir ahora, no detiene el flujo.
+                self._guardar(trabajo, intentos=10)
+            except OSError:
+                return
 
     @staticmethod
     def _actualizar(trabajo: Trabajo, resultado: Mapping[str, Any]) -> None:

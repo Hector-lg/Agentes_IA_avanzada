@@ -7,7 +7,9 @@ no hay cubo local.
 
 from __future__ import annotations
 
+import json
 import shutil
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -373,3 +375,60 @@ def test_pedir_skill_valida_rol_base_y_nombre(servicio) -> None:
             ANA, base="seguimiento-cosechas", nombre="rentabilidad", motivo="m"
         )
     assert tomada.value.estado_http == 409
+
+
+def test_un_archivo_ocupado_no_deja_el_trabajo_atorado(tmp_path, monkeypatch) -> None:
+    """En Windows ``replace`` falla si el portal tiene abierto trabajo.json en ese instante."""
+    import os
+
+    import basecards.presentaciones.servicio as modulo
+
+    real = os.replace
+    fallos = {"restantes": 7}
+
+    def ocupado(origen, destino):
+        if fallos["restantes"] > 0 and str(destino).endswith("trabajo.json"):
+            fallos["restantes"] -= 1
+            raise PermissionError("archivo en uso")
+        return real(origen, destino)
+
+    monkeypatch.setattr(modulo.os, "replace", ocupado)
+    monkeypatch.setattr(modulo, "ESCRITURA_ESPERA_S", 0)
+    servicio = ServicioPresentaciones(
+        raiz=tmp_path, fabrica_dependencias=_dependencias_falsas, ejecutor=EjecutorInmediato()
+    )
+
+    trabajo = servicio.obtener(ANA, _iniciar(servicio).id)
+
+    assert fallos["restantes"] == 0
+    assert trabajo.estado == "aprobacion_publicacion"
+    assert not list(tmp_path.rglob("*.tmp"))
+
+
+def test_un_trabajo_que_nadie_corre_pasa_a_error(tmp_path) -> None:
+    from datetime import timedelta
+
+    class SinCorrer:
+        def submit(self, fn, *args, **kwargs):
+            return None
+
+    servicio = ServicioPresentaciones(
+        raiz=tmp_path, fabrica_dependencias=_dependencias_falsas, ejecutor=SinCorrer()
+    )
+    trabajo = _iniciar(servicio)
+
+    assert servicio.obtener(ANA, trabajo.id).estado == "en_proceso"  # lo corre este proceso
+
+    servicio._activos.clear()  # como tras reiniciar el portal
+    reciente = servicio.obtener(ANA, trabajo.id)
+    assert reciente.estado == "en_proceso"  # todavía puede estar corriendo en otro proceso
+
+    viejo = servicio._buscar(trabajo.id)
+    viejo.actualizado = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
+    (servicio._carpeta(viejo.user_id, viejo.id) / "trabajo.json").write_text(
+        json.dumps(viejo.a_dict()), encoding="utf-8"
+    )
+
+    final = servicio.obtener(ANA, trabajo.id)
+    assert final.estado == "error" and final.error["codigo"] == "E-PRE-007"
+    assert [t.estado for t in servicio.listar(ANA)] == ["error"]

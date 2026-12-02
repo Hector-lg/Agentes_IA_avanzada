@@ -46,7 +46,7 @@ Las tres abren en `http://localhost:8501`. Los tableros del MPDC siguen corriend
 | `DIR_PREDICCIONES` | Salidas de E2 (`{corte}/predicciones.parquet` y el evento) | `data/predicciones` |
 | `MPDC_DIR_MODELOS` | Bundles del MPDC y `champion.json` | `artefactos/modelos/mpdc` |
 | `PORTAL_API_URL` | API de la plataforma | `http://localhost:8000` |
-| `BANDEJA_TICKETS` | SQLite de la bandeja E4 (Agente de Soporte) | `data/tickets/bandeja.sqlite3` |
+| `BANDEJA_TICKETS` | SQLite de la bandeja E4 (Agente de Soporte). En Docker va en el volumen `tickets`, porque `data/` es de solo lectura | `data/tickets/bandeja.sqlite3` |
 
 ## Login y roles
 

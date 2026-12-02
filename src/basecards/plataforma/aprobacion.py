@@ -45,7 +45,14 @@ _COLUMNAS = (
     "estado",
     "resuelto_por",
     "resuelto_en",
+    "creado_en",
+    "comentarios",
 )
+
+_SQL_FILA = """
+    id, thread_id, agente, rol_requerido, payload, estado,
+    resuelto_por, resuelto_en, creado_en, comentarios
+"""
 
 _estado = threading.Lock()
 _fallos_postgres: set[str] = set()
@@ -109,6 +116,7 @@ class ColaMemoria:
         estado: str,
         quien: str,
         cuando: datetime,
+        comentarios: str | None = None,
     ) -> dict[str, Any] | None:
         with self._candado:
             fila = self._filas.get(aprobacion_id)
@@ -117,6 +125,7 @@ class ColaMemoria:
             fila["estado"] = estado
             fila["resuelto_por"] = quien
             fila["resuelto_en"] = cuando
+            fila["comentarios"] = comentarios
             return copy.deepcopy(fila)
 
     def listar(self) -> list[dict[str, Any]]:
@@ -135,16 +144,17 @@ class ColaPostgres:
 
     def comprobar(self) -> None:
         with self._conectar() as conn:
-            conn.execute("SELECT 1 FROM aprobaciones_pendientes LIMIT 0")
+            conn.execute(
+                "SELECT creado_en, comentarios FROM aprobaciones_pendientes LIMIT 0"
+            )
 
     def encolar(self, pausa: Mapping[str, Any]) -> dict[str, Any]:
         datos = _datos_pausa(pausa)
         with self._conectar() as conn:
             with conn.cursor(row_factory=dict_row) as cur:
                 cur.execute(
-                    """
-                    SELECT id, thread_id, agente, rol_requerido, payload, estado,
-                           resuelto_por, resuelto_en
+                    f"""
+                    SELECT {_SQL_FILA}
                     FROM aprobaciones_pendientes
                     WHERE thread_id = %s AND estado = 'pendiente'
                     LIMIT 1
@@ -158,8 +168,9 @@ class ColaPostgres:
                 cur.execute(
                     """
                     INSERT INTO aprobaciones_pendientes (
-                        id, thread_id, agente, rol_requerido, payload, estado
-                    ) VALUES (%s, %s, %s, %s, %s, %s)
+                        id, thread_id, agente, rol_requerido, payload, estado,
+                        creado_en, comentarios
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         fila["id"],
@@ -168,6 +179,8 @@ class ColaPostgres:
                         fila["rol_requerido"],
                         Jsonb(fila["payload"]),
                         fila["estado"],
+                        fila["creado_en"],
+                        fila["comentarios"],
                     ),
                 )
             conn.commit()
@@ -176,9 +189,8 @@ class ColaPostgres:
     def obtener(self, aprobacion_id: str) -> dict[str, Any] | None:
         with self._conectar() as conn, conn.cursor(row_factory=dict_row) as cur:
             cur.execute(
-                """
-                SELECT id, thread_id, agente, rol_requerido, payload, estado,
-                       resuelto_por, resuelto_en
+                f"""
+                SELECT {_SQL_FILA}
                 FROM aprobaciones_pendientes
                 WHERE id = %s
                 """,
@@ -195,18 +207,18 @@ class ColaPostgres:
         estado: str,
         quien: str,
         cuando: datetime,
+        comentarios: str | None = None,
     ) -> dict[str, Any] | None:
         with self._conectar() as conn:
             with conn.cursor(row_factory=dict_row) as cur:
                 cur.execute(
-                    """
+                    f"""
                     UPDATE aprobaciones_pendientes
-                    SET estado = %s, resuelto_por = %s, resuelto_en = %s
+                    SET estado = %s, resuelto_por = %s, resuelto_en = %s, comentarios = %s
                     WHERE id = %s AND estado = 'pendiente'
-                    RETURNING id, thread_id, agente, rol_requerido, payload, estado,
-                              resuelto_por, resuelto_en
+                    RETURNING {_SQL_FILA}
                     """,
-                    (estado, quien, cuando, aprobacion_id),
+                    (estado, quien, cuando, comentarios, aprobacion_id),
                 )
                 fila = cur.fetchone()
             conn.commit()
@@ -217,11 +229,10 @@ class ColaPostgres:
     def listar(self) -> list[dict[str, Any]]:
         with self._conectar() as conn, conn.cursor(row_factory=dict_row) as cur:
             cur.execute(
-                """
-                SELECT id, thread_id, agente, rol_requerido, payload, estado,
-                       resuelto_por, resuelto_en
+                f"""
+                SELECT {_SQL_FILA}
                 FROM aprobaciones_pendientes
-                ORDER BY id
+                ORDER BY creado_en, id
                 """
             )
             return [_fila_desde_sql(fila) for fila in cur.fetchall()]
@@ -299,6 +310,7 @@ def esperar_aprobacion(
     agente: str,
     borrador_de: Lector | None = None,
     evidencia_de: Lector | None = None,
+    motivo_de: Lector | None = None,
 ) -> Callable[[Mapping[str, Any], RunnableConfig], dict[str, Any]]:
     """Nodo sin efectos: payload, ``interrupt()`` y, al volver, la decisión.
 
@@ -308,6 +320,7 @@ def esperar_aprobacion(
     """
     leer_borrador = borrador_de or (lambda estado: estado.get("salida", estado.get("borrador")))
     leer_evidencia = evidencia_de or (lambda estado: estado.get("evidencia"))
+    leer_motivo = motivo_de or (lambda estado: estado.get("motivo_cierre"))
 
     def nodo(estado: Mapping[str, Any], config: RunnableConfig) -> dict[str, Any]:
         configurable = _configurable(config)
@@ -318,6 +331,9 @@ def esperar_aprobacion(
             "borrador": leer_borrador(estado),
             "evidencia": leer_evidencia(estado),
         }
+        motivo = leer_motivo(estado)
+        if isinstance(motivo, str) and motivo.strip():
+            payload["motivo"] = motivo.strip()
         respuesta = interrupt(payload)
         if not isinstance(respuesta, dict):
             return {
@@ -375,6 +391,7 @@ def reanudar(
     contexto: RunContext,
     *,
     grafo: Any | None = None,
+    comentarios: str | None = None,
 ) -> dict[str, Any]:
     """Valida el rol, reanuda el hilo y registra la decisión.
 
@@ -412,10 +429,12 @@ def reanudar(
     )
     cuando = datetime.now(UTC)
     estado = _ESTADO_DE[decision]
-    resuelta = _backend_activo().resolver(fila["id"], estado, contexto.user_id, cuando)
+    resuelta = _backend_activo().resolver(
+        fila["id"], estado, contexto.user_id, cuando, comentarios
+    )
     if resuelta is None:
         raise AprobacionYaResuelta(aprobacion_id)
-    _registrar_decision(contexto, fila, decision, estado)
+    _registrar_decision(contexto, fila, decision, estado, comentarios)
     if isinstance(resultado, dict):
         return resultado
     return {"resultado": resultado}
@@ -426,6 +445,7 @@ def _registrar_decision(
     fila: Mapping[str, Any],
     decision: str,
     estado: str,
+    comentarios: str | None = None,
 ) -> None:
     """La fila de la decisión. Un fallo de la bitácora no deshace la reanudación."""
     try:
@@ -441,6 +461,7 @@ def _registrar_decision(
                     "decision": decision,
                     "rol_requerido": fila["rol_requerido"],
                     "thread_id": fila["thread_id"],
+                    "comentarios": comentarios,
                 },
                 "salida": {"estado": estado},
                 "decision": {
@@ -477,14 +498,22 @@ def _datos_pausa(pausa: Mapping[str, Any]) -> dict[str, Any]:
         "thread_id": thread_id,
         "agente": agente,
         "rol_requerido": rol,
-        "payload": {
-            "borrador": pausa.get("borrador"),
-            "evidencia": pausa.get("evidencia"),
-            "rol_requerido": rol,
-            "thread_id": thread_id,
-            "agente": agente,
-        },
+        "payload": _payload_pausa(pausa, thread_id, agente, rol),
     }
+
+
+def _payload_pausa(pausa: Mapping[str, Any], thread_id: str, agente: str, rol: str) -> dict[str, Any]:
+    payload = {
+        "borrador": pausa.get("borrador"),
+        "evidencia": pausa.get("evidencia"),
+        "rol_requerido": rol,
+        "thread_id": thread_id,
+        "agente": agente,
+    }
+    motivo = pausa.get("motivo")
+    if isinstance(motivo, str) and motivo.strip():
+        payload["motivo"] = motivo.strip()
+    return payload
 
 
 def _fila_nueva(datos: Mapping[str, Any]) -> dict[str, Any]:
@@ -497,6 +526,8 @@ def _fila_nueva(datos: Mapping[str, Any]) -> dict[str, Any]:
         "estado": "pendiente",
         "resuelto_por": None,
         "resuelto_en": None,
+        "creado_en": datetime.now(UTC),
+        "comentarios": None,
     }
 
 

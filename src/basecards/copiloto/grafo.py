@@ -60,7 +60,11 @@ def construir_grafo_copiloto(
     grafo.add_node("cierre", nodo_cierre(cfg))
     grafo.add_node(
         "esperar_aprobacion",
-        esperar_aprobacion(rol_requerido="analista", agente="copiloto"),
+        esperar_aprobacion(
+            rol_requerido="analista",
+            agente="copiloto",
+            motivo_de=lambda estado: estado.get("motivo_cierre"),
+        ),
     )
     grafo.add_node("entregar", _entregar)
     grafo.add_edge(START, "triage")

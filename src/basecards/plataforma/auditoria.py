@@ -83,6 +83,9 @@ class CadenaMemoria:
         with self._candado:
             return copy.deepcopy(self._filas)
 
+    def consultar(self, **criterios: Any) -> dict[str, Any]:
+        return _pagina(self.filas(), **criterios)
+
 
 class CadenaPostgres:
     """Tabla ``auditoria``. El candado de la transacción ordena a los escritores."""
@@ -159,6 +162,43 @@ class CadenaPostgres:
                     }
                 )
             return salida
+
+    def consultar(self, **criterios: Any) -> dict[str, Any]:
+        limite = _limite(criterios.get("limite", 50))
+        desde_id = criterios.get("desde_id")
+        condiciones: list[str] = []
+        parametros: list[Any] = []
+        if isinstance(desde_id, int):
+            condiciones.append("id < %s")
+            parametros.append(desde_id)
+        usuario = criterios.get("usuario")
+        if isinstance(usuario, str) and usuario:
+            condiciones.append("usuario = %s")
+            parametros.append(usuario)
+        agente = criterios.get("agente")
+        if isinstance(agente, str) and agente:
+            condiciones.append("agente ILIKE %s ESCAPE '\\'")
+            parametros.append(_like(agente))
+        desde = _en_utc(criterios.get("desde"))
+        if desde is not None:
+            condiciones.append("fecha >= %s")
+            parametros.append(desde)
+        hasta = _en_utc(criterios.get("hasta"))
+        if hasta is not None:
+            condiciones.append("fecha <= %s")
+            parametros.append(hasta)
+        where = f"WHERE {' AND '.join(condiciones)}" if condiciones else ""
+        consulta = f"""
+            SELECT id, contenido, hash_anterior, hash
+            FROM auditoria
+            {where}
+            ORDER BY id DESC
+            LIMIT %s
+        """
+        with self._conectar() as conn, conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(consulta, (*parametros, limite + 1))
+            crudas = list(cur.fetchall())
+        return _pagina_cruda(crudas, limite)
 
 
 _memoria = CadenaMemoria()
@@ -350,6 +390,109 @@ def filas() -> list[dict[str, Any]]:
     return backend_activo().filas()
 
 
+def consultar(
+    *,
+    usuario: str | None = None,
+    agente: str | None = None,
+    desde: datetime | None = None,
+    hasta: datetime | None = None,
+    limite: int = 50,
+    desde_id: int | None = None,
+) -> dict[str, Any]:
+    """Página de la bitácora, de la fila más nueva a la más vieja.
+
+    ``desde_id`` es el cursor: la página siguiente trae ids menores. ``siguiente_id``
+    es ``None`` cuando no hay más filas.
+    """
+    return backend_activo().consultar(
+        usuario=usuario,
+        agente=agente,
+        desde=desde,
+        hasta=hasta,
+        limite=limite,
+        desde_id=desde_id,
+    )
+
+
+def _limite(valor: Any) -> int:
+    if isinstance(valor, bool) or not isinstance(valor, int):
+        return 50
+    return min(max(valor, 1), 200)
+
+
+def _en_utc(momento: Any) -> datetime | None:
+    if not isinstance(momento, datetime):
+        return None
+    if momento.tzinfo is None:
+        return momento.replace(tzinfo=UTC)
+    return momento.astimezone(UTC)
+
+
+def _momento_de(valor: Any) -> datetime | None:
+    if isinstance(valor, datetime):
+        return _en_utc(valor)
+    if isinstance(valor, str) and valor:
+        try:
+            return _en_utc(datetime.fromisoformat(valor))
+        except ValueError:
+            return None
+    return None
+
+
+def _like(valor: str) -> str:
+    escapado = valor.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escapado}%"
+
+
+def _pasa_filtro(fila: Mapping[str, Any], criterios: Mapping[str, Any]) -> bool:
+    contenido = _contenido_de(fila)
+    usuario = criterios.get("usuario")
+    if isinstance(usuario, str) and usuario and contenido.get("usuario") != usuario:
+        return False
+    agente = criterios.get("agente")
+    if isinstance(agente, str) and agente:
+        frase = str(contenido.get("agente") or "")
+        if agente.casefold() not in frase.casefold():
+            return False
+    momento = _momento_de(contenido.get("fecha"))
+    desde = _en_utc(criterios.get("desde"))
+    hasta = _en_utc(criterios.get("hasta"))
+    if desde is not None and (momento is None or momento < desde):
+        return False
+    return hasta is None or (momento is not None and momento <= hasta)
+
+
+def _fila_leida(cruda: Mapping[str, Any]) -> dict[str, Any]:
+    contenido = cruda["contenido"]
+    if isinstance(contenido, str):
+        contenido = json.loads(contenido)
+    return {
+        "id": cruda["id"],
+        "contenido": contenido,
+        "hash_anterior": cruda["hash_anterior"],
+        "hash": cruda["hash"],
+    }
+
+
+def _pagina_cruda(crudas: Sequence[Mapping[str, Any]], limite: int) -> dict[str, Any]:
+    hay_mas = len(crudas) > limite
+    pagina = [_fila_leida(fila) for fila in crudas[:limite]]
+    siguiente = pagina[-1]["id"] if hay_mas and pagina else None
+    return {"filas": pagina, "siguiente_id": siguiente}
+
+
+def _pagina(eventos: Sequence[Mapping[str, Any]], **criterios: Any) -> dict[str, Any]:
+    limite = _limite(criterios.get("limite", 50))
+    desde_id = criterios.get("desde_id")
+    filtradas = [fila for fila in eventos if _pasa_filtro(fila, criterios)]
+    ordenadas = sorted(filtradas, key=lambda fila: int(fila.get("id") or 0), reverse=True)
+    if isinstance(desde_id, int):
+        ordenadas = [fila for fila in ordenadas if int(fila.get("id") or 0) < desde_id]
+    pagina = [copy.deepcopy(fila) for fila in ordenadas[:limite]]
+    siguiente = pagina[-1]["id"] if len(ordenadas) > limite and pagina else None
+    return {"filas": pagina, "siguiente_id": siguiente}
+
+
 def _contenido_de(fila: Mapping[str, Any]) -> dict[str, Any]:
     crudo = fila.get("contenido")
     if isinstance(crudo, str):
@@ -497,6 +640,7 @@ __all__ = [
     "backend_activo",
     "calcular_hash",
     "cli",
+    "consultar",
     "contenido_canonico",
     "enmascarar",
     "exportar_jsonl",

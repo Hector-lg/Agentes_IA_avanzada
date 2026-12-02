@@ -22,6 +22,7 @@ from basecards.plataforma.auditoria import (
     FilaRota,
     calcular_hash,
     cli,
+    consultar,
     enmascarar,
     exportar_jsonl,
     filas,
@@ -205,6 +206,21 @@ def test_enmascarar_tapa_claves_sensibles_y_acepta_un_gancho() -> None:
     texto = json.dumps(filas()[0]["contenido"], ensure_ascii=False)
     assert marca not in texto
     assert "***" in filas()[0]["contenido"]["entrada_resumen"]
+
+
+def test_consultar_pagina_de_la_mas_nueva_y_filtra_usuario() -> None:
+    reiniciar_auditoria()
+    registrar(_evento(1))
+    registrar({**_evento(2), "usuario": "otra"})
+    registrar(_evento(3))
+    pagina = consultar(limite=1, usuario="analista-1")
+    assert len(pagina["filas"]) == 1
+    assert pagina["filas"][0]["contenido"]["usuario"] == "analista-1"
+    assert "q3" in pagina["filas"][0]["contenido"]["entrada_resumen"]
+    siguiente = consultar(limite=1, usuario="analista-1", desde_id=pagina["siguiente_id"])
+    assert len(siguiente["filas"]) == 1
+    assert "q1" in siguiente["filas"][0]["contenido"]["entrada_resumen"]
+    assert siguiente["siguiente_id"] is None
 
 
 def test_exportar_jsonl_una_linea_por_fila(tmp_path: Path) -> None:

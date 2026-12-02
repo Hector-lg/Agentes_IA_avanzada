@@ -7,9 +7,11 @@ Una aprobación desconocida responde 404; el detalle de la cola está en
 
 from __future__ import annotations
 
+import time
 from typing import Any
 from uuid import uuid4
 
+from basecards.plataforma.aprobacion import listar, reiniciar_aprobaciones
 from basecards.plataforma.llm import LLMError
 
 
@@ -43,7 +45,8 @@ def test_el_body_no_elige_la_identidad(fabrica, firmar) -> None:
             },
             headers=_cabecera(credencial),
         )
-    assert respuesta.status_code == 200
+    assert respuesta.status_code == 202
+    assert respuesta.json()["estado"] == "en_proceso"
     hilo = respuesta.json()["thread_id"]
     assert hilo.startswith("usr-1:")
     assert not hilo.startswith("usr-2:")
@@ -85,7 +88,7 @@ def test_hilo_propio_se_reutiliza(fabrica, firmar) -> None:
             json={"pregunta": "hola", "thread_id": hilo},
             headers=_cabecera(firmar()),
         )
-    assert respuesta.status_code == 200
+    assert respuesta.status_code == 202
     assert respuesta.json()["thread_id"] == hilo
 
 
@@ -127,6 +130,203 @@ def test_aprobacion_desconocida_responde_404(fabrica, firmar) -> None:
             headers=_cabecera(firmar()),
         )
     assert respuesta.status_code == 404
+
+
+def _esperar_estado(cliente: Any, hilo: str, credencial: str) -> dict[str, Any]:
+    ultima: dict[str, Any] = {}
+    for _ in range(50):
+        respuesta = cliente.get(
+            f"/copiloto/sesiones/{hilo}",
+            headers=_cabecera(credencial),
+        )
+        assert respuesta.status_code == 200
+        ultima = respuesta.json()
+        if ultima["estado"] != "en_proceso":
+            return ultima
+        time.sleep(0.02)
+    return ultima
+
+
+def test_pregunta_demasiado_larga_responde_422(fabrica, firmar) -> None:
+    with fabrica() as cliente:
+        respuesta = cliente.post(
+            "/copiloto/preguntar",
+            json={"pregunta": "a" * 2001},
+            headers=_cabecera(firmar()),
+        )
+    assert respuesta.status_code == 422
+
+
+def test_un_usuario_no_ve_las_sesiones_de_otro(fabrica, firmar) -> None:
+    propia = firmar()
+    ajena = firmar(sub="usr-2")
+    with fabrica() as cliente:
+        creada = cliente.post(
+            "/copiloto/preguntar",
+            json={"pregunta": "como va el corte"},
+            headers=_cabecera(propia),
+        )
+        hilo = creada.json()["thread_id"]
+        mias = cliente.get("/copiloto/sesiones", headers=_cabecera(propia))
+        otras = cliente.get("/copiloto/sesiones", headers=_cabecera(ajena))
+        detalle = cliente.get(f"/copiloto/sesiones/{hilo}", headers=_cabecera(ajena))
+    assert creada.status_code == 202
+    assert any(fila["thread_id"] == hilo for fila in mias.json())
+    assert otras.json() == []
+    assert detalle.status_code == 404
+
+
+def test_el_auditor_no_lista_el_chat(fabrica, firmar) -> None:
+    with fabrica() as cliente:
+        respuesta = cliente.get(
+            "/copiloto/sesiones",
+            headers=_cabecera(firmar(roles=["auditor"])),
+        )
+    assert respuesta.status_code == 403
+
+
+def test_la_pausa_deja_aprobacion_y_el_get_trae_el_id(fabrica, firmar) -> None:
+    reiniciar_aprobaciones()
+
+    def invocar(pregunta: str, config: dict[str, Any]) -> dict[str, Any]:
+        hilo = config["configurable"]["thread_id"]
+        return {
+            "__interrupt__": [
+                _Pausa(
+                    {
+                        "thread_id": hilo,
+                        "agente": "copiloto",
+                        "rol_requerido": "analista",
+                        "borrador": {"nivel_riesgo": "alto"},
+                        "evidencia": [],
+                        "motivo": "confianza baja",
+                    }
+                )
+            ],
+            "salida": {"nivel_riesgo": "alto", "requiere_revision_humana": True},
+        }
+
+    credencial = firmar()
+    with fabrica(invocar=invocar) as cliente:
+        creada = cliente.post(
+            "/copiloto/preguntar",
+            json={"pregunta": "que segmento recorto"},
+            headers=_cabecera(credencial),
+        )
+        hilo = creada.json()["thread_id"]
+        estado = _esperar_estado(cliente, hilo, credencial)
+    assert creada.status_code == 202
+    assert estado["estado"] == "esperando_aprobacion"
+    assert estado["aprobacion_id"]
+    assert any(fila["id"] == estado["aprobacion_id"] for fila in listar())
+
+
+class _Pausa:
+    def __init__(self, value: dict[str, Any]) -> None:
+        self.value = value
+
+
+_LLAMADA = {
+    "id": "call-1",
+    "herramienta": "cubo_consultar",
+    "argumentos": {"corte": 202609, "cuenta": "999"},
+    "resultado": '{"llamada_id": "ll-abc1234567", "cuenta": "999", "cifra": "0.1"}',
+}
+
+
+def _invocar_con_llamada(pregunta: str, config: dict[str, Any]) -> dict[str, Any]:
+    return {"salida": {"nivel_riesgo": "bajo"}, "llamadas": [_LLAMADA]}
+
+
+def test_la_llamada_propia_se_lee_enmascarada_y_no_sale_en_el_hilo(fabrica, firmar) -> None:
+    credencial = firmar()
+    with fabrica(invocar=_invocar_con_llamada) as cliente:
+        creada = cliente.post(
+            "/copiloto/preguntar",
+            json={"pregunta": "como va el corte"},
+            headers=_cabecera(credencial),
+        )
+        hilo = creada.json()["thread_id"]
+        estado = _esperar_estado(cliente, hilo, credencial)
+        por_id = cliente.get(
+            f"/copiloto/sesiones/{hilo}/llamadas/call-1",
+            headers=_cabecera(credencial),
+        )
+        por_cita = cliente.get(
+            f"/copiloto/sesiones/{hilo}/llamadas/ll-abc1234567",
+            headers=_cabecera(credencial),
+        )
+    assert creada.status_code == 202
+    assert "llamadas" not in estado
+    assert por_id.status_code == 200
+    cuerpo = por_id.json()
+    assert cuerpo["herramienta"] == "cubo_consultar"
+    assert "***" in cuerpo["argumentos_resumidos"]
+    assert "999" not in cuerpo["argumentos_resumidos"]
+    assert "***" in cuerpo["resultado"]
+    assert "999" not in cuerpo["resultado"]
+    assert por_cita.json() == cuerpo
+
+
+def test_llamada_ajena_o_inexistente_responde_404(fabrica, firmar) -> None:
+    propia = firmar()
+    ajena = firmar(sub="usr-2")
+    with fabrica(invocar=_invocar_con_llamada) as cliente:
+        creada = cliente.post(
+            "/copiloto/preguntar",
+            json={"pregunta": "como va el corte"},
+            headers=_cabecera(propia),
+        )
+        hilo = creada.json()["thread_id"]
+        _esperar_estado(cliente, hilo, propia)
+        de_otro = cliente.get(
+            f"/copiloto/sesiones/{hilo}/llamadas/call-1",
+            headers=_cabecera(ajena),
+        )
+        desconocida = cliente.get(
+            f"/copiloto/sesiones/{hilo}/llamadas/call-no",
+            headers=_cabecera(propia),
+        )
+    assert de_otro.status_code == 404
+    assert desconocida.status_code == 404
+    assert "prohib" not in de_otro.json()["detail"].lower()
+
+
+def test_olvidar_preferencias_borra_solo_las_propias(fabrica, firmar) -> None:
+    from langgraph.store.memory import InMemoryStore
+
+    from basecards.plataforma.memoria import namespace_preferencias
+
+    credencial = firmar()
+    with fabrica() as cliente:
+        assert cliente.app.state.copiloto_store is None
+        vacio = cliente.delete("/copiloto/preferencias", headers=_cabecera(credencial))
+    assert vacio.status_code == 204
+
+    store = InMemoryStore()
+    store.put(namespace_preferencias("usr-1"), "tono", {"nivel": "alto"})
+    store.put(namespace_preferencias("usr-2"), "tono", {"nivel": "bajo"})
+    with fabrica() as cliente:
+        cliente.app.state.copiloto_store = store
+        respuesta = cliente.delete("/copiloto/preferencias", headers=_cabecera(credencial))
+    assert respuesta.status_code == 204
+    assert respuesta.content == b""
+    assert store.get(namespace_preferencias("usr-1"), "tono") is None
+    item = store.get(namespace_preferencias("usr-2"), "tono")
+    assert item is not None
+    assert item.value["nivel"] == "bajo"
+
+
+def test_el_auditor_no_lee_llamadas_ni_borra_preferencias(fabrica, firmar) -> None:
+    credencial = firmar(roles=["auditor"])
+    with fabrica() as cliente:
+        lectura = cliente.get(
+            "/copiloto/sesiones/usr-1:00000000-0000-0000-0000-000000000001:copiloto/llamadas/call-1",
+            headers=_cabecera(credencial),
+        )
+        olvido = cliente.delete("/copiloto/preferencias", headers=_cabecera(credencial))
+    assert lectura.status_code == 403
+    assert olvido.status_code == 403
 
 
 def test_score_cohorte_exige_jwt_y_sin_mpdc_responde_503(fabrica, firmar) -> None:

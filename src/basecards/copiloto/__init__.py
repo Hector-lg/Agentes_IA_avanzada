@@ -1,7 +1,7 @@
 """Copiloto de Riesgo y Rentabilidad (E5).
 
 Estado, esquema de salida y el grafo ``triage → analisis → reporte → cierre``.
-``POST /copiloto/preguntar`` sigue en el stub de la API hasta el smoke.
+``POST /copiloto/preguntar`` arranca este grafo cuando el proceso de la API lo compiló.
 """
 
 from basecards.copiloto.confianza import (

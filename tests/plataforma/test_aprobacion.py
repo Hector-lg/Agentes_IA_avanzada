@@ -204,6 +204,9 @@ def test_init_sql_de_la_cola_no_es_append_only() -> None:
     assert "GRANT SELECT ON TABLE aprobaciones_pendientes TO bc_auditor" in sql
     assert "GRANT DELETE ON TABLE aprobaciones_pendientes" not in sql
     assert "REVOKE ALL ON TABLE aprobaciones_pendientes FROM PUBLIC, bc_agente" in sql
+    assert "creado_en timestamptz NOT NULL DEFAULT now()" in sql
+    assert "ADD COLUMN IF NOT EXISTS creado_en" in sql
+    assert "ADD COLUMN IF NOT EXISTS comentarios" in sql
 
 
 @pytest.mark.integracion

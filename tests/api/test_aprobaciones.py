@@ -107,7 +107,7 @@ def test_una_aprobacion_ya_resuelta_responde_409(fabrica, firmar) -> None:
         registrar_grafo("tarea", grafo)
         primera = cliente.post(
             f"/aprobaciones/{fila['id']}",
-            json={"decision": "rechazar"},
+            json={"decision": "rechazar", "comentarios": "no cuadra la evidencia"},
             headers=_cabecera(credencial),
         )
         segunda = cliente.post(
@@ -132,6 +132,71 @@ def test_sin_grafo_registrado_responde_503(fabrica, firmar) -> None:
             headers=_cabecera(firmar()),
         )
     assert respuesta.status_code == 503
+
+
+def test_rechazar_sin_comentario_responde_422(fabrica, firmar) -> None:
+    publicados: list[str] = []
+    grafo, pausa = _grafo(publicados)
+    with fabrica() as cliente:
+        fila = encolar(pausa)
+        registrar_grafo("tarea", grafo)
+        respuesta = cliente.post(
+            f"/aprobaciones/{fila['id']}",
+            json={"decision": "rechazar"},
+            headers=_cabecera(firmar()),
+        )
+    assert respuesta.status_code == 422
+    assert publicados == []
+    assert obtener_estado(fila["id"]) == "pendiente"
+
+
+def obtener_estado(aprobacion_id: str) -> str:
+    from basecards.plataforma.aprobacion import obtener
+
+    fila = obtener(aprobacion_id)
+    assert fila is not None
+    return str(fila["estado"])
+
+
+def test_la_bandeja_filtra_por_rol_y_guarda_el_comentario(fabrica, firmar) -> None:
+    from basecards.plataforma.aprobacion import obtener
+
+    publicados: list[str] = []
+    grafo, pausa = _grafo(publicados)
+    with fabrica() as cliente:
+        fila = encolar(pausa)
+        registrar_grafo("tarea", grafo)
+        bandeja = cliente.get("/aprobaciones", headers=_cabecera(firmar()))
+        ajena = cliente.get(
+            "/aprobaciones",
+            headers=_cabecera(firmar(roles=["lider_riesgo"])),
+        )
+        auditor = cliente.get(
+            "/aprobaciones",
+            headers=_cabecera(firmar(roles=["auditor"])),
+        )
+        detalle = cliente.get(
+            f"/aprobaciones/{fila['id']}",
+            headers=_cabecera(firmar()),
+        )
+        rechazada = cliente.post(
+            f"/aprobaciones/{fila['id']}",
+            json={"decision": "rechazar", "comentarios": "falta evidencia"},
+            headers=_cabecera(firmar()),
+        )
+    assert bandeja.status_code == 200
+    assert [item["id"] for item in bandeja.json()] == [fila["id"]]
+    assert bandeja.json()[0]["creado_en"]
+    assert ajena.json() == []
+    assert [item["id"] for item in auditor.json()] == [fila["id"]]
+    assert detalle.status_code == 200
+    assert detalle.json()["payload"]["rol_requerido"] == "analista"
+    assert detalle.json()["thread_id"] == fila["thread_id"]
+    assert rechazada.status_code == 200
+    guardada = obtener(fila["id"])
+    assert guardada is not None
+    assert guardada["comentarios"] == "falta evidencia"
+    assert publicados == []
 
 
 def test_decision_desconocida_responde_422(fabrica, firmar) -> None:

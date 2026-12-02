@@ -86,12 +86,32 @@ SONDAS: dict[str, Sonda] = {
 }
 
 
+#: Estas sondas deciden ``status``. El backend de bitácora, cola y RAG se informa
+#: aparte: ``memoria`` no degrada el agregado ni tumba el smoke.
+SONDAS_AGREGADAS = frozenset({"postgres", "redis", "ollama", "mlflow"})
+
+
 def agregar_estado(componentes: dict[str, str]) -> str:
-    """``ok`` solo si cada componente que se comprueba está ``ok``."""
-    revisados = [valor for valor in componentes.values() if valor != "omitido"]
+    """``ok`` solo si cada sonda agregada que se comprueba está ``ok``."""
+    revisados = [
+        valor
+        for nombre, valor in componentes.items()
+        if nombre in SONDAS_AGREGADAS and valor != "omitido"
+    ]
     if revisados and all(valor == "ok" for valor in revisados):
         return "ok"
     return "degradado"
+
+
+def _persistencia(request: Request) -> dict[str, str]:
+    """``postgres`` o ``memoria`` para auditoría, aprobaciones y RAG."""
+    cruda = getattr(request.app.state, "persistencia", None)
+    if not isinstance(cruda, dict):
+        cruda = {}
+    return {
+        nombre: cruda.get(nombre, "memoria")
+        for nombre in ("auditoria", "aprobaciones", "rag")
+    }
 
 
 @router.get("/health")
@@ -102,4 +122,5 @@ def salud(request: Request) -> JSONResponse:
     componentes = {nombre: sonda(settings) for nombre, sonda in sondas.items()}
     estado = agregar_estado(componentes)
     codigo = 200 if estado == "ok" else 503
-    return JSONResponse({"status": estado, **componentes}, status_code=codigo)
+    cuerpo = {"status": estado, **componentes, **_persistencia(request)}
+    return JSONResponse(cuerpo, status_code=codigo)

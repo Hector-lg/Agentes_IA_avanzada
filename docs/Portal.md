@@ -66,6 +66,7 @@ Cada usuario ve solo las páginas de sus roles (tabla RBAC del Manual §3.4, en
 | Inicio e Ingesta | sí | sí | — |
 | Tableros del MPDC | sí | — | — |
 | Tickets (E4) | sí | — | — |
+| Chat y copiloto (E5) | sí | — | — |
 | Documentos (E6) | sí | — | — |
 
 Un usuario sin ningún rol de la plataforma (por ejemplo, una cuenta de servicio) ve "Sin acceso".
@@ -87,8 +88,9 @@ Las páginas que todavía no existen aparecen atenuadas, con la marca "pronto".
 | E2 | Curvas de vintage | Curva observada contra la esperada y cohortes fuera de la banda | `basecards.modelo.consultas` |
 | E2 | Riesgo × rentabilidad | Mapa de estrategias, ranking y calidad del modelo | `basecards.modelo.consultas` |
 | E4 | Tickets | Hallazgos K-01, bandeja local, feedback útil/no útil y dictamen | `basecards.portal.soporte_vista` |
+| E5 | Chat y copiloto | Pregunta, avance de la corrida, evidencia y memo | API `/copiloto` (`basecards.portal.copiloto`) |
 | E6 | Documentos | Generar una presentación con una skill, verificación, miniaturas, descarga y aprobación | API `/presentaciones` (`basecards.presentaciones.servicio`) |
-| E5, E7 | Chat y copiloto, Auditoría | Pronto | — |
+| E7 | Auditoría | Pronto | — |
 
 **Inicio.** Sigue el diseño del equipo, de arriba abajo:
 
@@ -147,6 +149,20 @@ cuando hay que decidir si se publica.
 - Las pausas viven en el checkpointer del proceso: si se reinicia la API (o el portal en modo
   local), un trabajo pendiente ya no se puede aprobar y hay que generarlo otra vez.
 
+**Chat y copiloto (E5).** El analista escribe una pregunta. La página llama a
+`POST /copiloto/preguntar`, que responde 202, y consulta `GET /copiloto/sesiones/{thread_id}`
+cada dos segundos mientras la corrida sigue. Al terminar muestra riesgo, rentabilidad, confianza
+y acción solo si hay evidencia con `llamada_id`. Si la evidencia viene vacía, dice «sin evidencia»
+y no pinta cifras. Un caso que pide revisión humana muestra el identificador de la aprobación y
+el texto para abrirlo en E7; esa página todavía no existe. El memo se pinta escapado. Exportar
+el memo queda deshabilitado («Pronto (E6)»).
+
+- Con login, la página usa el token del usuario. No manda `user_id`, roles ni área.
+- En modo local (`PORTAL_SIN_LOGIN=1`) no llama al modelo: responde con un texto de prueba y el
+  chip **Respuesta de prueba**.
+- Si el modelo no está verificado, la API responde 503 y la página avisa que no está disponible.
+- «Olvidar mis preferencias» llama a `DELETE /copiloto/preferencias`.
+
 ## Diseño
 
 El portal usa la identidad visual de Banamex, tomada de banamex.com y de la App Banamex:
@@ -183,5 +199,5 @@ Abre http://localhost:8501 → **`E4` Tickets** → **Generar / actualizar ticke
 Cada punto es un PR chico desde main y ocupa su lugar en la barra lateral:
 
 1. ~~**E4 Tickets.**~~
-2. **E5 Chat y copiloto.** El chat con el Copiloto y la bandeja de aprobaciones.
+2. ~~**E5 Chat y copiloto.**~~
 3. **E7 Auditoría.** La bitácora de decisiones y publicaciones.

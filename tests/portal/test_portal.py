@@ -70,6 +70,7 @@ NAV_TABLEROS = [
     "`E2` Curvas de vintage",
     "`E2` Riesgo × rentabilidad",
     "`E4` Tickets",
+    "`E5` Chat y copiloto",
     "`E6` Documentos",
 ]
 
@@ -118,8 +119,8 @@ def test_la_barra_marca_las_paginas_que_faltan(portal):
     at = portal.run()
     sidebar = " ".join(h.proto.body for h in at.sidebar.get("html"))
     assert "<b>Agentes</b>" in sidebar
-    for etapa, titulo in (("E5", "Chat y copiloto"), ("E7", "Auditoría")):
-        assert f"<code>{etapa}</code>{titulo}<small>pronto</small>" in sidebar
+    assert "<code>E7</code>Auditoría<small>pronto</small>" in sidebar
+    assert "<code>E5</code>Chat y copiloto<small>pronto</small>" not in sidebar
     assert "<code>E4</code>Tickets<small>pronto</small>" not in sidebar
 
 

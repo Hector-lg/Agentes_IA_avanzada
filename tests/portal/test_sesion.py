@@ -42,10 +42,29 @@ def test_usuario_desde_claims():
 @pytest.mark.parametrize(
     ("roles", "ve"),
     [
-        (("analista",), {"inicio", "ingesta", "mpdc_vintage", "mpdc_rentabilidad", "tickets", "documentos"}),
+        (
+            ("analista",),
+            {
+                "inicio",
+                "ingesta",
+                "mpdc_vintage",
+                "mpdc_rentabilidad",
+                "tickets",
+                "documentos",
+                "copiloto",
+            },
+        ),
         (
             ("lider_riesgo",),
-            {"inicio", "ingesta", "mpdc_vintage", "mpdc_rentabilidad", "tickets", "documentos"},
+            {
+                "inicio",
+                "ingesta",
+                "mpdc_vintage",
+                "mpdc_rentabilidad",
+                "tickets",
+                "documentos",
+                "copiloto",
+            },
         ),
         (("auditor",), {"inicio", "ingesta"}),
         (("svc-agente-soporte",), set()),

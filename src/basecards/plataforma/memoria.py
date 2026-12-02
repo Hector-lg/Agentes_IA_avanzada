@@ -38,6 +38,18 @@ def url_libpq(url: str) -> str:
     return url
 
 
+def namespace_sesiones(user_id: str) -> tuple[str, str, str]:
+    """Namespace del índice de conversaciones del Copiloto. No incluye a los demás.
+
+    Misma regla que las preferencias: ``user_id`` no puede traer ``.``.
+    """
+    if not isinstance(user_id, str) or not user_id.strip():
+        raise ValueError("user_id vacío")
+    if "." in user_id:
+        raise ValueError("user_id no puede contener '.'")
+    return ("usuarios", user_id, "sesiones")
+
+
 def namespace_preferencias(user_id: str) -> tuple[str, str, str]:
     """Namespace de las preferencias de un usuario. No incluye a los demás.
 
@@ -207,6 +219,7 @@ __all__ = [
     "crear_store",
     "hilo_vencido",
     "namespace_preferencias",
+    "namespace_sesiones",
     "olvidar_preferencias",
     "url_libpq",
 ]

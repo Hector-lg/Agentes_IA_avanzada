@@ -31,6 +31,7 @@ ACCESO: dict[str, frozenset[str]] = {
     "mpdc_rentabilidad": TABLEROS,
     "tickets": TABLEROS,
     "documentos": TABLEROS,
+    "copiloto": TABLEROS,
 }
 
 

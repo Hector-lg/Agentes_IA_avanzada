@@ -22,6 +22,9 @@ def test_todo_ok_cuando_mlflow_no_esta(fabrica) -> None:
     assert cuerpo["redis"] == "ok"
     assert cuerpo["ollama"] == "ok"
     assert cuerpo["mlflow"] == "omitido"
+    assert cuerpo["auditoria"] in {"postgres", "memoria"}
+    assert cuerpo["aprobaciones"] in {"postgres", "memoria"}
+    assert cuerpo["rag"] in {"postgres", "memoria"}
 
 
 @pytest.mark.parametrize("caido", ["postgres", "redis", "ollama", "mlflow"])

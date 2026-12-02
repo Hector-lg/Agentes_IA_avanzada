@@ -90,12 +90,24 @@ CREATE TABLE IF NOT EXISTS aprobaciones_pendientes (
     payload jsonb NOT NULL,
     estado text NOT NULL,
     resuelto_por text,
-    resuelto_en timestamptz
+    resuelto_en timestamptz,
+    creado_en timestamptz NOT NULL DEFAULT now(),
+    comentarios text
 );
 
 REVOKE ALL ON TABLE aprobaciones_pendientes FROM PUBLIC, bc_agente;
 GRANT INSERT, SELECT, UPDATE ON TABLE aprobaciones_pendientes TO bc_app;
 GRANT SELECT ON TABLE aprobaciones_pendientes TO bc_auditor;
+
+-- Un volumen creado antes de estas columnas no vuelve a correr el CREATE.
+ALTER TABLE aprobaciones_pendientes
+    ADD COLUMN IF NOT EXISTS creado_en timestamptz NOT NULL DEFAULT now();
+ALTER TABLE aprobaciones_pendientes
+    ADD COLUMN IF NOT EXISTS comentarios text;
+
+CREATE INDEX IF NOT EXISTS auditoria_fecha ON auditoria (fecha);
+CREATE INDEX IF NOT EXISTS auditoria_usuario ON auditoria (usuario);
+CREATE INDEX IF NOT EXISTS auditoria_agente ON auditoria (agente);
 
 -- Memoria documental (issue 14). vector(1024) = EMBED_DIM. HNSW con coseno.
 CREATE TABLE IF NOT EXISTS documentos_chunks (

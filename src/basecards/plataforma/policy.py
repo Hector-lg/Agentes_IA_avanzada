@@ -102,6 +102,19 @@ _ROLES_HUMANOS = _ROLES_OPERATIVOS | {"admin", "auditor"}
 #: Decidir una pausa no es una herramienta del modelo. ``check`` la resuelve
 #: antes del catálogo del agente (issue 13).
 HERRAMIENTA_APROBACION = "resolver_aprobacion"
+
+#: Lecturas de la API. El catálogo las marca como lectura; aquí el rol se acota
+#: más: un analista no lee la bitácora y un auditor no lista el chat.
+_ROLES_LECTURA_HTTP: dict[str, frozenset[str]] = {
+    "copiloto_sesiones_leer": frozenset({"analista", "dueno_datos", "lider_riesgo", "admin"}),
+    "copiloto_preferencias_olvidar": frozenset(
+        {"analista", "dueno_datos", "lider_riesgo", "admin"}
+    ),
+    "aprobaciones_leer": frozenset({"analista", "lider_riesgo", "auditor", "admin"}),
+    "auditoria_leer": frozenset({"auditor", "admin"}),
+    "auditoria_verificar": frozenset({"auditor", "admin"}),
+    "auditoria_exportar": frozenset({"auditor"}),
+}
 ROLES_APROBACION = frozenset({"analista", "lider_riesgo"})
 _DESTINOS_NOTIFICAR = frozenset({"dueno_datos", "lider_riesgo"})
 
@@ -230,6 +243,13 @@ def _evaluar(
         return gancho
     if herramienta in HERRAMIENTAS_TABLA:
         return _tabla(herramienta, argumentos)
+    roles_http = _ROLES_LECTURA_HTTP.get(herramienta)
+    if roles_http is not None and not (set(contexto.roles) & roles_http):
+        detalle = ", ".join(contexto.roles) or "sin rol"
+        return _negar(
+            "rol_insuficiente",
+            f"No ejecuté {herramienta}: el rol ({detalle}) no puede usarla.",
+        )
     return _permitir()
 
 

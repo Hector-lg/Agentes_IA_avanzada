@@ -52,6 +52,15 @@ ESCRITURA_SOPORTE: tuple[str, ...] = (
     "notificar",
     "corte_dictaminar",
 )
+#: Lecturas HTTP. No entran en ``HERRAMIENTAS_COPILOTO``: el modelo no las llama.
+LECTURA_HTTP: tuple[str, ...] = (
+    "copiloto_sesiones_leer",
+    "copiloto_preferencias_olvidar",
+    "aprobaciones_leer",
+    "auditoria_leer",
+    "auditoria_verificar",
+    "auditoria_exportar",
+)
 _COPILOTO: tuple[str, ...] = (
     *_LECTURA_CUBO,
     "modelo_curva_esperada",
@@ -61,6 +70,7 @@ _COPILOTO: tuple[str, ...] = (
     "incidentes_buscar_similares",
     "draft_risk_memo",
     "recommend_action",
+    *LECTURA_HTTP,
 )
 _PRESENTACIONES_LECTURA: tuple[str, ...] = (
     "skills_listar",
@@ -240,6 +250,7 @@ def acotar_salida(resultado: Any, max_caracteres: int = MAX_SALIDA_HERRAMIENTA) 
 
 __all__ = [
     "ESCRITURA_SOPORTE",
+    "LECTURA_HTTP",
     "MAX_SALIDA_HERRAMIENTA",
     "Efecto",
     "HerramientaSegura",

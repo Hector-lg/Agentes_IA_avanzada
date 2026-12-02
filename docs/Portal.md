@@ -71,6 +71,7 @@ Cada usuario ve solo las páginas de sus roles (tabla RBAC del Manual §3.4, en
 | Tickets (E4) | sí | — | — |
 | Chat y copiloto (E5) | sí | — | — |
 | Documentos (E6) | sí | — | — |
+| Auditoría (E7) | analista, lider_riesgo y admin (no dueno_datos) | sí | — |
 
 Un usuario sin ningún rol de la plataforma (por ejemplo, una cuenta de servicio) ve "Sin acceso".
 
@@ -89,7 +90,7 @@ La barra lateral lleva el logo de Banamex y, debajo, un menú con una entrada po
 - Una etapa con varias páginas (E2 Modelo MPDC) abre, al pasar el mouse o con el teclado, un
   subpanel agua con sus tableros. En el celular ese subpanel va debajo de la opción.
 - Un punto rojo en Ingesta avisa que la validación E1 del corte tiene hallazgos críticos o altos.
-- Las páginas que todavía no existen aparecen atenuadas, con la marca "Pronto".
+- Una etapa sin página aparecería atenuada, con la marca "Pronto"; con E7 ya no queda ninguna.
 
 | Etapa | Página | Qué muestra | Fuente |
 |---|---|---|---|
@@ -100,7 +101,7 @@ La barra lateral lleva el logo de Banamex y, debajo, un menú con una entrada po
 | E4 | Tickets | Hallazgos K-01, bandeja local, feedback útil/no útil y dictamen | `basecards.portal.soporte_vista` |
 | E5 | Chat y copiloto | Pregunta, avance de la corrida, evidencia y memo | API `/copiloto` (`basecards.portal.copiloto`) |
 | E6 | Documentos | Generar una presentación con una skill, verificación, miniaturas, descarga y aprobación | API `/presentaciones` (`basecards.presentaciones.servicio`) |
-| E7 | Auditoría | Pronto | — |
+| E7 | Auditoría | Propuestas de los agentes por aprobar, resueltas, bitácora con cadena de hashes y exportación | API `/aprobaciones` y `/auditoria` (`basecards.portal.auditoria`) |
 
 **Inicio.** Sigue el diseño del equipo, de arriba abajo:
 
@@ -111,8 +112,9 @@ La barra lateral lleva el logo de Banamex y, debajo, un menú con una entrada po
 - **Pipeline de este corte.** Cada etapa dice quién la hace (código, ML, LLM o persona), su estado
   y cuánto tardó. E3 queda completa al correr K-01; lo grave pasa a E7, revisión humana. E4 pasa a
   completo cuando hay tickets en la bandeja (página **Tickets**).
-- **Requiere tu atención.** Lista las etapas por correr, con su comando, y los hallazgos graves de
-  E1 y K-01, del más grave al menos.
+- **Requiere tu atención.** Lista las etapas por correr (con su comando), los hallazgos críticos,
+  las propuestas que tu rol aprueba en E7 y el resto de los hallazgos graves de E1 y K-01. Si hay
+  propuestas por aprobar, lleva a **Auditoría** y la tarjeta E7 del pipeline las cuenta.
 - **Actividad reciente.** Lo que publicó cada etapa (ingesta, validación, champion y scoring), con
   la huella SHA-256 del archivo.
 - **Servicios.** `/health` de la plataforma y `/salud` del MPDC, que no piden JWT. **Tu sesión**
@@ -164,7 +166,7 @@ cuando hay que decidir si se publica.
 cada dos segundos mientras la corrida sigue. Al terminar muestra riesgo, rentabilidad, confianza
 y acción solo si hay evidencia con `llamada_id`. Si la evidencia viene vacía, dice «sin evidencia»
 y no pinta cifras. Un caso que pide revisión humana muestra el identificador de la aprobación y
-el texto para abrirlo en E7; esa página todavía no existe. El memo se pinta escapado. Exportar
+el texto para abrirlo en E7 (**Auditoría**), donde se aprueba o rechaza. El memo se pinta escapado. Exportar
 el memo queda deshabilitado («Pronto (E6)»).
 
 - Con login, la página usa el token del usuario. No manda `user_id`, roles ni área.
@@ -172,6 +174,23 @@ el memo queda deshabilitado («Pronto (E6)»).
   chip **Respuesta de prueba**.
 - Si el modelo no está verificado, la API responde 503 y la página avisa que no está disponible.
 - «Olvidar mis preferencias» llama a `DELETE /copiloto/preferencias`.
+
+**Auditoría (E7).** Es la revisión humana y la bitácora, con tres pestañas:
+
+- **Por aprobar.** Las propuestas de los agentes que esperan una decisión (hoy, los memos del
+  Copiloto que piden revisión). Cada una muestra el borrador, el riesgo, la acción, la confianza
+  y la evidencia. Solo decide el rol que pide la fila (`analista` o `lider_riesgo`); auditor y
+  admin las leen. Rechazar exige un comentario. La decisión va a `POST /aprobaciones/{id}`, que
+  reanuda el grafo y la deja en la bitácora.
+- **Resueltas.** Las aprobadas y las rechazadas.
+- **Bitácora.** Solo para auditor y admin, como en `policy`. Se filtra por usuario y agente, se
+  pagina hacia las filas más antiguas y muestra si la cadena de hashes cierra
+  (`/auditoria/verificar`). El auditor puede descargar la cadena completa en JSONL.
+
+Cada lectura de la API pasa por `policy.check` y queda en la bitácora. Por eso la página guarda
+lo que leyó en la sesión y solo vuelve a pedirlo con **Actualizar**, al buscar o después de
+decidir. En modo local no hay token: la página usa una cola y una bitácora de ejemplo, con una
+cadena de hashes real, y lo marca con el chip **Datos de ejemplo · modo local**.
 
 ## Diseño
 
@@ -214,4 +233,7 @@ Cada punto es un PR chico desde main y ocupa su lugar en la barra lateral:
 
 1. ~~**E4 Tickets.**~~
 2. ~~**E5 Chat y copiloto.**~~
-3. **E7 Auditoría.** La bitácora de decisiones y publicaciones.
+3. ~~**E7 Auditoría.**~~
+
+Con E7 ya existen todas las etapas del mock. Lo que sigue son mejoras, por ejemplo abrir E7 directo
+en la aprobación desde el chat (E5).

@@ -23,7 +23,10 @@ from basecards.portal import estado
 from basecards.soporte.config import cargar_reglas
 
 GRAVES = ("critica", "alta")
-ORDEN = {nivel: i for i, nivel in enumerate(["pendiente", *estado.SEVERIDADES])}
+# Orden de "Requiere tu atención": etapas por correr, críticos, aprobaciones de E7 y el resto.
+ORDEN = {
+    nivel: i for i, nivel in enumerate(["pendiente", "critica", "aprobar", *estado.SEVERIDADES[1:]])
+}
 COMPLETO, REVISAR, PENDIENTE, ESPERANDO = "completo", "revisar", "pendiente", "esperando"
 
 
@@ -182,13 +185,22 @@ def _tickets_corte(corte: int) -> int:
         return 0
 
 
-def pipeline(r: Resumen) -> list[Paso]:
-    """E1 → E2 → E3 → E4 → E7. E3 queda completo al correr K-01; lo grave lo revisa E7."""
+def pipeline(r: Resumen, aprobaciones: int = 0) -> list[Paso]:
+    """E1 → E2 → E3 → E4 → E7. E3 queda completo al correr K-01; lo grave lo revisa E7.
+
+    `aprobaciones`: propuestas de los agentes que esperan la decisión del usuario (E7).
+    """
     e1, e2, e3 = r.etapas
     m = r.manifiesto or {}
     resumen_e2 = (r.evento or {}).get("resumen") or {}
     k01 = COMPLETO if e3.cifras else _estado_paso(e3)
-    revision = ESPERANDO if r.graves else (COMPLETO if e3.cifras else PENDIENTE)
+    revision = ESPERANDO if r.graves or aprobaciones else (COMPLETO if e3.cifras else PENDIENTE)
+    por_revisar = [
+        f"{aprobaciones} {'aprobación pendiente' if aprobaciones == 1 else 'aprobaciones pendientes'}"
+        if aprobaciones
+        else "",
+        f"{r.graves} hallazgos críticos o altos por revisar" if r.graves else "",
+    ]
     n_tickets = _tickets_corte(r.corte)
     return [
         Paso(
@@ -232,9 +244,7 @@ def pipeline(r: Resumen) -> list[Paso]:
             "Revisión humana",
             "Persona",
             revision,
-            f"{r.graves} hallazgos críticos o altos por revisar"
-            if r.graves
-            else "Nada por revisar",
+            " · ".join(filter(None, por_revisar)) or "Nada por revisar",
         ),
     ]
 
@@ -243,11 +253,13 @@ def _monto(valor: float) -> str:
     return f"${valor / 1e6:,.1f} M" if valor >= 1e6 else f"${valor:,.0f}"
 
 
-def avisos(r: Resumen, limite: int = 6) -> list[Aviso]:
-    """Lo que espera una decisión: etapas por completar y hallazgos graves, del más grave."""
+def avisos(r: Resumen, limite: int = 6, extra: list[Aviso] | None = None) -> list[Aviso]:
+    """Lo que espera una decisión: etapas por completar, hallazgos graves y `extra` (las
+    aprobaciones de E7), del más urgente al menos."""
     lista = [
         Aviso("pendiente", f"{e.clave} · {e.resumen}", e.siguiente) for e in r.etapas if e.siguiente
     ]
+    lista.extend(extra or [])
     for h in r.hallazgos_e1:
         if h.get("severidad") in GRAVES:
             detalle = f"{int(h.get('filas_afectadas', 0)):,} filas ({h.get('pct_filas', 0):.1f}%)"

@@ -107,3 +107,15 @@ def test_alerta_e1_con_hallazgos_graves(dirs, monkeypatch):
     assert resumen.alerta_e1(CORTE, dirs["dir_cortes"])
     publicar_e1(dirs, corte=202610, dictamen=None)  # sin validación, no hay alerta
     assert not resumen.alerta_e1(202610, dirs["dir_cortes"])
+
+
+def test_aprobaciones_de_e7_en_el_pipeline_y_los_pendientes(dirs):
+    publicar_e1(dirs)  # R-10 alta; sin scoring
+    r = resumen.resumen(CORTE, **dirs)
+    revision = resumen.pipeline(r, aprobaciones=2)[-1]
+    assert revision.estado == "esperando"
+    assert revision.nota == "2 aprobaciones pendientes · 1 hallazgos críticos o altos por revisar"
+    assert resumen.pipeline(r, aprobaciones=1)[-1].nota.startswith("1 aprobación pendiente")
+    extra = [resumen.Aviso("aprobar", "Copiloto · Riesgo alto", "Pide ana")]
+    niveles = [a.nivel for a in resumen.avisos(r, extra=extra)]
+    assert niveles == ["pendiente", "pendiente", "aprobar", "alta"]  # después de lo crítico

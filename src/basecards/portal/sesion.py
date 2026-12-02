@@ -32,6 +32,9 @@ ACCESO: dict[str, frozenset[str]] = {
     "tickets": TABLEROS,
     "documentos": TABLEROS,
     "copiloto": TABLEROS,
+    # E7: quien decide aprobaciones (analista, lider_riesgo) y quien audita (auditor, admin),
+    # como `aprobaciones_leer` en `policy`. El dueño de datos no entra.
+    "auditoria": frozenset({"analista", "lider_riesgo", "auditor", "admin"}),
 }
 
 

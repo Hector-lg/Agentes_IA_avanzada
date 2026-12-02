@@ -1226,7 +1226,7 @@ skills/
 6. **Template.** Reutiliza la plantilla aprobada de la skill o, si no trae una, `config/branding/template_banamex.pptx`; solo puede cambiar el orden de layouts o duplicar uno existente. No crea branding nuevo.
 7. **Prueba.** En la implementación local, `skillctl validate` y `skillctl test` corren en un subproceso local; el uso del sandbox para estas dos operaciones queda como endurecimiento posterior. Se genera un deck de ejemplo con el paquete actual.
 8. **Aprobación.** El grafo se pausa (`interrupt`). El analista ve el diff y el deck de ejemplo; el `lider_riesgo` aprueba (S-09).
-9. **Versionado.** Al aprobar, el sistema mueve la skill a `aprobadas/`, sube la versión (SemVer: campos nuevos = menor; cambio de fórmula = mayor), escribe `metadata.json`, hace commit y etiqueta `skill/<nombre>@<versión>`. Revertir = volver a la etiqueta anterior (RB-08).
+9. **Versionado.** Al aprobar, el sistema mueve la skill a `aprobadas/`, sube la versión (SemVer: campos nuevos = menor; cambio de fórmula = mayor), escribe `metadata.json`, hace commit y etiqueta `skill/<nombre>@<versión>`. Revertir = volver a la etiqueta anterior (RB-08). En Compose la API no tiene git ni el repositorio (`BASECARDS_SKILLS_GIT=no`): la skill queda aprobada igual, con aprobador, fecha y `hash_contenido`, y el commit con su etiqueta se anota en `skills/aprobadas/.pendientes-git.jsonl`; se crean en el host con `python -m basecards.herramientas.skills etiquetar`. Revertir se hace desde el host.
 
 #### 4.9.4 DSL de `metrics.yaml`
 Las fórmulas **no se ejecutan con `eval`**. Se traducen a SQL de DuckDB desde una gramática cerrada: columnas del `schema.json`, `sum`, `count`, `+ - * /`, constantes y filtros por dimensión.

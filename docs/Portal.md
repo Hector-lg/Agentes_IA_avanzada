@@ -191,7 +191,9 @@ cuando hay que decidir si se publica.
   necesita. Se crea un borrador en `skills/borradores/{user_id}/` y entra al flujo de siempre:
   pruebas de la skill, documento de ejemplo, aprobación del `lider_riesgo` (que no puede ser quien
   la pidió) y, si la aprueba, la skill queda en `aprobadas/` con su etiqueta
-  `skill/<nombre>@1.0.0` y se genera tu documento para publicarlo.
+  `skill/<nombre>@1.0.0` y se genera tu documento para publicarlo. Con la API en Docker la skill
+  queda aprobada y disponible de inmediato; el commit y la etiqueta se crean después desde el host
+  con `.\.venv\Scripts\python.exe -m basecards.herramientas.skills etiquetar`.
 - **Miniaturas y PDF.** Salen del sandbox sin red (`soffice` y `pdftoppm`). La imagen se construye
   una vez con `docker build -t bc/sandbox:0.1.0 infra/sandbox`. Con Compose, la API le pide cada
   conversión al servicio `sandbox-runner` (`BASECARDS_SANDBOX=servicio`, el valor por defecto en

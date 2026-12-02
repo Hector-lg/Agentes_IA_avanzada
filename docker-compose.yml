@@ -144,6 +144,9 @@ services:
       # E6: miniaturas y PDF con el sandbox-runner (Manual §4.3.2); la API no toca Docker.
       BASECARDS_SANDBOX: ${BASECARDS_SANDBOX:-servicio}
       SANDBOX_RUNNER_URL: http://sandbox-runner:8100
+      # Sin git ni repo en el contenedor: la aprobacion de una skill se anota y el commit con su
+      # etiqueta se hace en el host con `python -m basecards.herramientas.skills etiquetar`.
+      BASECARDS_SKILLS_GIT: "no"
     ports: ["${BIND_ADDR:-127.0.0.1}:8000:8000"]
     networks: [frontend, backend, sandbox]
     depends_on:

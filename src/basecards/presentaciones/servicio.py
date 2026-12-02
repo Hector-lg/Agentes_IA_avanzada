@@ -55,6 +55,7 @@ from basecards.herramientas.skills import (
     skill_proponer_borrador,
     skill_validar,
     skills_listar,
+    versionador_desde_entorno,
 )
 from basecards.herramientas.verificacion import documento_verificar_cifras
 from basecards.modelo.config import ROOT
@@ -300,7 +301,11 @@ def dependencias_reales(
         paquete_validar=paquete_validar,
         skill_proponer_borrador=partial(skill_proponer_borrador, raiz=raiz_skills_dir),
         skill_probar=skill_probar,
-        skill_promover=partial(skill_promover, raiz=raiz_skills_dir),
+        skill_promover=partial(
+            skill_promover,
+            raiz=raiz_skills_dir,
+            versionador=versionador_desde_entorno(raiz_skills_dir),
+        ),
         skill_descartar=partial(skill_descartar_borrador, raiz=raiz_skills_dir),
         deck_ejemplo=generar_deck_ejemplo,
         registrar_decision=registrar,

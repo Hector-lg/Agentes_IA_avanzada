@@ -22,9 +22,11 @@ from basecards.agentes.presentaciones.grafo import PresentacionesDependencies, c
 from basecards.herramientas.paquete import paquete_validar
 from basecards.herramientas.skills import (
     GitVersionador,
+    RegistroVersionador,
     SkillError,
     clasificar_cambio,
     etiqueta_skill,
+    etiquetar_pendientes,
     siguiente_version,
     skill_derivar,
     skill_descartar_borrador,
@@ -36,6 +38,7 @@ from basecards.herramientas.skills import (
     skill_revertir,
     skill_validar,
     skills_listar,
+    versionador_desde_entorno,
 )
 from basecards.presentaciones.bitacora import BitacoraError, BitacoraJSONL
 from basecards.presentaciones.servicio import RedactorPlantilla
@@ -314,6 +317,40 @@ def test_promover_mueve_versiona_y_etiqueta(catalogo, repo) -> None:
     cambiados = _git(repo, "show", "--name-only", "--format=", "HEAD").splitlines()
     assert cambiados and all(c.startswith(f"skills/aprobadas/{NOMBRE}/") for c in cambiados)
     assert "ajeno.txt" in _git(repo, "status", "--porcelain")
+
+
+def test_promover_sin_git_y_etiquetar_despues_en_el_host(catalogo, repo) -> None:
+    """En Compose la API aprueba sin git; el commit y la etiqueta se hacen luego en el host."""
+    commits = _git(repo, "rev-list", "--count", "HEAD")
+    registro = RegistroVersionador(catalogo)
+
+    promocion = skill_promover(_proponer(catalogo), "lider1", raiz=catalogo, versionador=registro)
+
+    aprobada = catalogo / "aprobadas" / NOMBRE
+    assert skill_validar(aprobada, raiz=catalogo).valido
+    assert NOMBRE in {s.nombre for s in skills_listar(catalogo)}
+    assert promocion.commit == "pendiente-git"
+    assert _git(repo, "rev-list", "--count", "HEAD") == commits
+    assert [p["etiqueta"] for p in registro.pendientes()] == [promocion.etiqueta]
+    assert registro.etiqueta_existe(promocion.etiqueta)
+
+    assert etiquetar_pendientes(catalogo) == [promocion.etiqueta]
+    assert _git(repo, "tag", "--list", promocion.etiqueta) == promocion.etiqueta
+    assert (
+        _git(repo, "log", "-1", "--format=%s")
+        == f"feat(skills): aprobar {NOMBRE}@{promocion.version}"
+    )
+    assert registro.pendientes() == []
+    assert etiquetar_pendientes(catalogo) == []
+
+
+def test_versionador_desde_entorno(catalogo, monkeypatch) -> None:
+    monkeypatch.delenv("BASECARDS_SKILLS_GIT", raising=False)
+    assert versionador_desde_entorno(catalogo) is None
+    monkeypatch.setenv("BASECARDS_SKILLS_GIT", "no")
+    assert isinstance(versionador_desde_entorno(catalogo), RegistroVersionador)
+    with pytest.raises(SkillError, match="E-SKL-075"):
+        RegistroVersionador(catalogo).restaurar(catalogo / "aprobadas" / NOMBRE, "x")
 
 
 def test_promover_dos_veces_no_duplica(catalogo, repo) -> None:

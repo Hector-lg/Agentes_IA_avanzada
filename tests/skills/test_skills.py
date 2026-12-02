@@ -56,6 +56,23 @@ def test_skill_real_es_valida() -> None:
     assert resultado.advertencias == []
 
 
+def _avisos(resultado) -> set[str]:
+    return {hallazgo.codigo for hallazgo in resultado.advertencias}
+
+
+def test_presentacion_sin_template_avisa(copia: Path) -> None:
+    (copia / "template.pptx").unlink()
+    _editar_metadata(copia, hash_template=None)
+    assert "W-SKL-100" in _avisos(skill_validar(copia))
+
+
+def test_reporte_word_sin_template_no_avisa(tmp_path: Path) -> None:
+    destino = tmp_path / "reporte-cosechas"
+    shutil.copytree(RAIZ_REPO / "skills" / "aprobadas" / "reporte-cosechas", destino)
+    assert not (destino / "template.pptx").exists()
+    assert "W-SKL-100" not in _avisos(skill_validar(destino))
+
+
 def test_hash_contenido_es_estable(copia: Path) -> None:
     assert skill_hash_contenido(copia) == skill_hash_contenido(SKILL)
 

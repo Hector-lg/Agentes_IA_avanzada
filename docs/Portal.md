@@ -22,7 +22,10 @@ Fuera de Docker, con Keycloak arriba en `localhost:8080` (lee las variables del 
 .\.venv\Scripts\python.exe -m basecards.portal
 ```
 
-Solo en tu máquina, sin Keycloak (modo local: sin token y con el rol `analista`):
+Solo en tu máquina, sin Keycloak (modo local: sin token y con dos personas de prueba que eliges en
+**Ver como**, en la barra lateral: `local`, con todos los roles menos `lider_riesgo`, y `local-lider`,
+que es `lider_riesgo`). Quien pide una skill nueva no puede aprobarla (S-09), por eso no hay un
+solo usuario que haga todo: pide la skill como `local` y apruébala como `local-lider`:
 
 ```powershell
 $env:PORTAL_SIN_LOGIN = "1"; .\.venv\Scripts\python.exe -m basecards.portal

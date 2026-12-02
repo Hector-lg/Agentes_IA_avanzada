@@ -216,3 +216,16 @@ def test_modo_local_sin_login(portal, monkeypatch):
     assert "Modo local sin login" in at.sidebar.warning[0].value
     assert not at.sidebar.button
     assert portal.tokens == []
+
+
+def test_modo_local_deja_elegir_entre_analista_y_lider(portal, monkeypatch):
+    monkeypatch.setenv("PORTAL_SIN_LOGIN", "1")
+    del portal.secrets["auth"]
+    at = portal.run()
+    assert at.sidebar.selectbox[0].value == "local"
+    assert "lider_riesgo" not in at.session_state["usuario"].roles
+
+    at.sidebar.selectbox[0].select("local-lider").run()
+    assert not at.exception
+    assert at.session_state["usuario"].id == "local-lider"
+    assert at.session_state["usuario"].roles == ("lider_riesgo",)

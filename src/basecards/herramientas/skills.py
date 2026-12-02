@@ -1120,7 +1120,9 @@ def skill_validar(ruta: Path, *, raiz: Path | None = None) -> ResultadoValidacio
     for requerido in ARCHIVOS_OBLIGATORIOS:
         if not (ruta / requerido).is_file():
             acc.error("E-SKL-001", f"falta el archivo obligatorio {requerido}", requerido)
-    if not (ruta / "template.pptx").is_file():
+    # La plantilla solo importa si el archivo principal es una presentación; un reporte Word
+    # no la usa (la derivación de skills la quita a propósito).
+    if not (ruta / "template.pptx").is_file() and skill_formato_principal(ruta) == "pptx":
         acc.advertencia(
             "W-SKL-100",
             "sin template.pptx: se usa config/branding/template_banamex.pptx",

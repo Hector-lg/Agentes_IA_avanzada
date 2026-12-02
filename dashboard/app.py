@@ -79,6 +79,12 @@ def barra_lateral(usuario: sesion.Usuario, paginas: dict, actual: st.Page) -> No
         st.markdown(f"**{usuario.nombre}**")
         st.caption(" · ".join(filter(None, [", ".join(usuario.roles), usuario.area])))
         if sesion.sin_login():
+            st.selectbox(
+                "Ver como",
+                list(sesion.USUARIOS_LOCALES),
+                format_func=lambda clave: sesion.USUARIOS_LOCALES[clave].nombre,
+                key="usuario_local",
+            )
             st.warning(
                 "Modo local sin login: no lo uses en el servidor.", icon=":material/warning:"
             )
@@ -90,7 +96,9 @@ st.set_page_config(page_title="Base Cards", page_icon=":material/credit_card:", 
 
 configurado = login_configurado()
 if sesion.sin_login():
-    usuario = sesion.USUARIO_LOCAL
+    usuario = sesion.USUARIOS_LOCALES.get(
+        st.session_state.get("usuario_local"), sesion.USUARIO_LOCAL
+    )
 elif configurado:
     usuario = sesion.usuario_desde_claims(st.user.to_dict())
 else:

@@ -1,0 +1,35 @@
+version: 1
+
+estilos:
+  dpi: 200
+  fuente_datos: "Cubo Base Cards, corte {corte}"
+  paleta: [primario, acento]
+
+graficas:
+  margen_estrategia:
+    tipo: columnas
+    nativa: true
+    titulo: "Margen por cuenta por estrategia"
+    eje_x: STRATEGY
+    mob: 12
+    series:
+      - {metrica: margen_por_cuenta, agrupacion: [STRATEGY], etiqueta: "Margen por cuenta"}
+
+  riesgo_rentabilidad:
+    tipo: tabla
+    nativa: true
+    titulo: "Riesgo contra rentabilidad por estrategia"
+    origen: metricas
+    mob: 12
+    columnas: [STRATEGY, margen_por_cuenta, tasa_ncl, tasa_over30, volumen]
+    orden: margen_por_cuenta
+
+  ranking_segmentos:
+    tipo: tabla
+    nativa: true
+    titulo: "Ranking de segmentos por margen por cuenta"
+    origen: metricas
+    mob: 12
+    columnas: [STRATEGY, STRATEGY_SEGMENT, margen_por_cuenta, tasa_ncl, volumen]
+    orden: margen_por_cuenta
+    max_filas: 10

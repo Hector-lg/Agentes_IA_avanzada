@@ -172,6 +172,16 @@ def _estado_paso(etapa: estado.Etapa) -> str:
     return {estado.OK: COMPLETO, estado.ALERTA: REVISAR}.get(etapa.estado, PENDIENTE)
 
 
+def _tickets_corte(corte: int) -> int:
+    """Tickets ya publicados en la bandeja local del Agente de Soporte (E4)."""
+    try:
+        from basecards.portal import soporte_vista
+
+        return len(soporte_vista.bandeja().listar(corte=corte))
+    except OSError:
+        return 0
+
+
 def pipeline(r: Resumen) -> list[Paso]:
     """E1 → E2 → E3 → E4 → E7. E3 queda completo al correr K-01; lo grave lo revisa E7."""
     e1, e2, e3 = r.etapas
@@ -179,6 +189,7 @@ def pipeline(r: Resumen) -> list[Paso]:
     resumen_e2 = (r.evento or {}).get("resumen") or {}
     k01 = COMPLETO if e3.cifras else _estado_paso(e3)
     revision = ESPERANDO if r.graves else (COMPLETO if e3.cifras else PENDIENTE)
+    n_tickets = _tickets_corte(r.corte)
     return [
         Paso(
             "E1",
@@ -209,8 +220,12 @@ def pipeline(r: Resumen) -> list[Paso]:
             "E4",
             "Tickets y escalamiento",
             "Código",
-            PENDIENTE,
-            "Los tickets salen de los hallazgos de E1 y E3",
+            COMPLETO if n_tickets else PENDIENTE,
+            (
+                f"{n_tickets} tickets en la bandeja"
+                if n_tickets
+                else "Los tickets salen de los hallazgos de E1 y E3"
+            ),
         ),
         Paso(
             "E7",

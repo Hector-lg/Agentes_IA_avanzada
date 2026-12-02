@@ -99,8 +99,10 @@ def test_tabla_fuera_de_intervalo(predicciones: Path) -> None:
     resultado = graficas_generar(SKILL, "fuera_intervalo", "202401")
     assert isinstance(resultado, dict)
     tabla = resultado["tabla"]
-    assert tabla["columnas"] == ["VINTAGE", "STRATEGY", "MOB", "observado", "q50", "desviacion"]
-    assert tabla["filas"] == [["202401", "S2", 0, 0.05, 0.02, 3.5]]
+    assert tabla["columnas"] == [
+        "VINTAGE", "STRATEGY", "MOB", "observado", "q05", "q50", "q95", "desviacion",
+    ]
+    assert tabla["filas"] == [["202401", "S2", 0, 0.05, 0.01, 0.02, 0.03, 3.5]]
     assert tabla["formatos"]["observado"] == "pct2"
 
 

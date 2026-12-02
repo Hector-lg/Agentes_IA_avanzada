@@ -39,8 +39,8 @@ def test_token_valido_llega_al_copiloto(fabrica, firmar) -> None:
             json={"pregunta": "hola"},
             headers=_cabecera(firmar()),
         )
-    assert respuesta.status_code == 200
-    assert respuesta.json()["respuesta"] == "hola"
+    assert respuesta.status_code == 202
+    assert respuesta.json()["estado"] == "en_proceso"
     assert respuesta.json()["thread_id"].startswith("usr-1:")
 
 
@@ -123,7 +123,7 @@ def test_rol_como_texto_se_acepta(fabrica, firmar) -> None:
             json={"pregunta": "hola"},
             headers=_cabecera(firmar(roles="analista")),
         )
-    assert respuesta.status_code == 200
+    assert respuesta.status_code == 202
 
 
 def test_hmac_no_pasa_como_rs256(fabrica) -> None:

@@ -22,7 +22,7 @@ import yaml
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
-from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
+from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_TICK_LABEL_POSITION
 from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
@@ -38,6 +38,7 @@ from basecards.herramientas.skills import GraficasDoc
 ROOT = Path(__file__).resolve().parents[3]
 BRANDING_RUTA = ROOT / "config" / "branding" / "banamex.yaml"
 PLANTILLA_FALLBACK = ROOT / "config" / "branding" / "template_banamex.pptx"
+LOGO_RUTA = ROOT / "config" / "branding" / "assets" / "banamex.png"
 
 LAYOUTS_REQUERIDOS = ("Portada", "Titulo_y_Grafica", "Dos_Columnas", "Tabla", "Cierre")
 
@@ -71,8 +72,9 @@ class SeccionSkill:
 CLAVES_POR_TIPO: dict[str, frozenset[str]] = {
     "portada": frozenset({"titulo", "subtitulo"}),
     "resumen": frozenset({"titulo", "vinetas", "columnas"}),
-    "recurso": frozenset({"titulo", "nota"}),
+    "recurso": frozenset({"titulo", "nota", "vinetas"}),
     "cierre": frozenset({"titulo", "vinetas"}),
+    "texto": frozenset({"titulo", "vinetas"}),
 }
 
 DatosGrafica = Path | str | Mapping[str, Any]
@@ -178,13 +180,11 @@ def leer_secciones_skill(skill_ruta: Path) -> list[SeccionSkill]:
             tipo, clave = "resumen", "resumen_ejecutivo"
         elif indice == len(crudas) - 1:
             tipo, clave = "cierre", _clave_de_titulo(titulo)
+        elif recurso is None:
+            # Sección intermedia sin gráfica ni tabla (p. ej. "Conclusiones y
+            # consideraciones"): título y viñetas, con marcadores permitidos.
+            tipo, clave = "texto", _clave_de_titulo(titulo)
         else:
-            if recurso is None:
-                raise PptxError(
-                    "E-PPT-010",
-                    f"la sección {titulo!r} no declara su gráfica o tabla",
-                    "SKILL.md",
-                )
             tipo, clave = "recurso", recurso
         secciones.append(SeccionSkill(clave, tipo, titulo, recurso, cruda))
     if len({seccion.clave for seccion in secciones}) != len(secciones):
@@ -422,6 +422,9 @@ def _escribir_texto(
 
 def _poner_vineta(parrafo: Any) -> None:
     p_pr = parrafo._p.get_or_add_pPr()
+    # Sangría francesa: separa el punto del texto también fuera de los placeholders.
+    p_pr.set("marL", "228600")
+    p_pr.set("indent", "-228600")
     existentes = {qn("a:buNone"), qn("a:buChar"), qn("a:buAutoNum")}
     for nodo in list(p_pr):
         if nodo.tag in existentes:
@@ -438,9 +441,11 @@ def _escribir_vinetas(
     forma: Any,
     vinetas: Sequence[str],
     branding: Mapping[str, Any],
+    *,
+    tamano: float | None = None,
 ) -> None:
     tipografia = branding.get("tipografia", {})
-    tamano = float(tipografia.get("tamano_cuerpo", 14))
+    tamano = tamano or float(tipografia.get("tamano_cuerpo", 14))
     marco = forma.text_frame
     marco.clear()
     marco.word_wrap = True
@@ -450,7 +455,7 @@ def _escribir_vinetas(
         parrafo = marco.paragraphs[0] if indice == 0 else marco.add_paragraph()
         parrafo.text = texto
         parrafo.level = 0
-        parrafo.space_after = Pt(10)
+        parrafo.space_after = Pt(6 if tamano < 16 else 10)
         parrafo.line_spacing = 1.1
         _poner_vineta(parrafo)
         for run in parrafo.runs:
@@ -495,6 +500,26 @@ def _area_margenes(prs: Presentation, branding: Mapping[str, Any]) -> tuple[int,
     ancho = int(prs.slide_width) - izquierda - derecha
     alto = int(prs.slide_height) - superior - inferior
     return int(izquierda), int(superior), int(ancho), int(alto)
+
+
+def _insertar_logo(slide: Any, prs: Presentation) -> None:
+    """Coloca el logo institucional en la esquina superior derecha."""
+    if not LOGO_RUTA.is_file():
+        raise PptxError("E-PPT-002", f"falta el logo institucional {LOGO_RUTA}", "branding")
+    ancho = Inches(1.7)
+    margen = Inches(0.35)
+    try:
+        imagen = slide.shapes.add_picture(
+            str(LOGO_RUTA),
+            int(prs.slide_width - margen - ancho),
+            Inches(0.18),
+            width=ancho,
+        )
+    except Exception as exc:
+        raise PptxError(
+            "E-PPT-002", f"no se pudo insertar el logo {LOGO_RUTA}: {exc}", "branding"
+        ) from exc
+    imagen.name = "Logo Banamex"
 
 
 def _pie_fuente(
@@ -638,6 +663,7 @@ def _insertar_grafica_nativa(
     for indice, serie in enumerate(plot.series):
         color = _color(branding, str(paleta[indice % len(paleta)]))
         if tipo in {"columnas", "barras"}:
+            serie.invert_if_negative = False  # si no, las barras negativas salen sin relleno
             serie.format.fill.solid()
             serie.format.fill.fore_color.rgb = color
         else:
@@ -645,6 +671,14 @@ def _insertar_grafica_nativa(
             serie.format.line.width = Pt(1.75)
 
     chart.category_axis.has_major_gridlines = False
+    # Las barras parten de cero: un eje recortado exagera diferencias mínimas.
+    todos = [valor for valores in series.values() for valor in valores]
+    if tipo in {"columnas", "barras"} and todos:
+        if max(todos) <= 0:
+            chart.value_axis.maximum_scale = 0
+            chart.category_axis.tick_label_position = XL_TICK_LABEL_POSITION.LOW
+        elif min(todos) >= 0:
+            chart.value_axis.minimum_scale = 0
     chart.category_axis.tick_labels.font.size = Pt(9)
     chart.value_axis.has_major_gridlines = True
     chart.value_axis.tick_labels.font.size = Pt(9)
@@ -743,9 +777,15 @@ def _insertar_tabla(
         raise PptxError("E-PPT-043", f"no se pudo crear la tabla {nombre!r}: {exc}") from exc
 
     tabla = forma.table
-    ancho_columna = ancho // len(columnas)
-    for columna in tabla.columns:
-        columna.width = ancho_columna
+    # Ancho según el texto más largo: así los nombres de estrategia no se parten.
+    pesos = [
+        max(7, min(24, max(len(str(celda)) for celda in [titulo, *(f[i] for f in filas)])))
+        if any(isinstance(f[i], str) for f in filas)
+        else max(7, min(20, len(titulo) + 1))
+        for i, titulo in enumerate(columnas)
+    ]
+    for columna, peso in zip(tabla.columns, pesos, strict=True):
+        columna.width = int(ancho) * peso // sum(pesos)
 
     tabla.rows[0].height = alto_fila
     for indice, columna in enumerate(columnas):
@@ -761,7 +801,13 @@ def _insertar_tabla(
         parrafo.text = _texto_celda(columna, None, metricas)
         parrafo.alignment = PP_ALIGN.LEFT
         for run in parrafo.runs:
-            _aplicar_fuente(run, branding, 9, "fondo", negrita=True)
+            _aplicar_fuente(
+                run,
+                branding,
+                branding.get("tipografia", {}).get("tamano_tabla", 9),
+                "fondo",
+                negrita=True,
+            )
 
     for indice_fila, fila in enumerate(filas, start=1):
         tabla.rows[indice_fila].height = alto_fila
@@ -780,7 +826,9 @@ def _insertar_tabla(
             parrafo.text = _texto_celda(valor, formato, metricas)
             parrafo.alignment = PP_ALIGN.RIGHT if isinstance(valor, (int, float)) else PP_ALIGN.LEFT
             for run in parrafo.runs:
-                _aplicar_fuente(run, branding, 9, "texto")
+                _aplicar_fuente(
+                    run, branding, branding.get("tipografia", {}).get("tamano_tabla", 9), "texto"
+                )
 
 
 # ---------------------------------------------------------------------------
@@ -851,9 +899,18 @@ def _crear_resumen(
 
     columnas = seccion.get("columnas")
     if columnas is None:
+        # Una sola columna a todo lo ancho: se lee mejor que dos columnas cortas.
         vinetas = _leer_vinetas(seccion, branding, "resumen_ejecutivo")
-        mitad = (len(vinetas) + 1) // 2
-        columnas = [vinetas[:mitad], vinetas[mitad:]]
+        izquierda_forma = _placeholder(slide, 1)
+        derecha_forma = _placeholder(slide, 2)
+        ancho = derecha_forma.left + derecha_forma.width - izquierda_forma.left
+        caja = slide.shapes.add_textbox(
+            izquierda_forma.left, izquierda_forma.top, ancho, izquierda_forma.height
+        )
+        _escribir_vinetas(caja, vinetas, branding)
+        _quitar(izquierda_forma)
+        _quitar(derecha_forma)
+        return
     else:
         if (
             not isinstance(columnas, list)
@@ -909,6 +966,22 @@ def _crear_grafica(
         if not isinstance(nota, str):
             raise PptxError("E-PPT-020", f"la nota de {nombre_grafica!r} debe ser texto")
         area = (area[0], area[1], area[2], max(1, area[3] - int(Inches(0.5))))
+
+    vinetas = _leer_vinetas(seccion, branding, nombre_grafica)
+    if vinetas:
+        # Gráfica a la izquierda y su explicación a la derecha.
+        ancho_texto = int(area[2] * 0.34)
+        separacion = int(Inches(0.2))
+        caja_texto = slide.shapes.add_textbox(
+            area[0] + area[2] - ancho_texto, area[1], ancho_texto, area[3]
+        )
+        _escribir_vinetas(
+            caja_texto,
+            vinetas,
+            branding,
+            tamano=float(branding.get("tipografia", {}).get("tamano_analisis", 14)),
+        )
+        area = (area[0], area[1], area[2] - ancho_texto - separacion, area[3])
 
     _insertar_grafica(slide, area, nombre_grafica, definicion, datos, branding, metricas)
 
@@ -967,18 +1040,28 @@ def _crear_tabla(
         int(titulo.top + titulo.height) + int(Inches(0.1)),
     )
     alto = int(prs.slide_height) - arriba - int(inferior) - int(Inches(0.5))
-    area = (int(izquierda), arriba, ancho, max(1, alto))
+    vinetas = _leer_vinetas(seccion, branding, nombre_tabla)
+    alto_texto = int(Inches(2.0)) if vinetas else 0
+    area = (int(izquierda), arriba, ancho, max(1, alto - alto_texto))
     _insertar_tabla(slide, area, nombre_tabla, definicion, datos, branding, metricas)
-    if nota:
-        margenes = branding.get("margenes_pulgadas", {})
-        izquierda = Inches(float(margenes.get("izquierda", 0.6)))
-        ancho = int(prs.slide_width) - 2 * int(izquierda)
-        caja = slide.shapes.add_textbox(
-            izquierda,
-            area[1] + area[3] + int(Inches(0.05)),
-            ancho,
-            Inches(0.4),
+    # La nota va sobre el pie; el análisis ocupa el espacio entre la tabla y la nota.
+    arriba_nota = int(prs.slide_height) - int(inferior) - int(Inches(0.55))
+    if vinetas:
+        filas = len(datos.get("filas", [])) + 1
+        alto_fila = min(int(Inches(0.34)), max(int(Inches(0.26)), area[3] // filas))
+        # PowerPoint estira las filas hasta que cabe la letra de la tabla.
+        bajo_tabla = arriba + max(alto_fila, int(Inches(0.31))) * filas + int(Inches(0.12))
+        caja_texto = slide.shapes.add_textbox(
+            int(izquierda), bajo_tabla, ancho, max(1, arriba_nota - bajo_tabla)
         )
+        _escribir_vinetas(
+            caja_texto,
+            vinetas,
+            branding,
+            tamano=float(branding.get("tipografia", {}).get("tamano_analisis", 14)) - 2,
+        )
+    if nota:
+        caja = slide.shapes.add_textbox(int(izquierda), arriba_nota, ancho, Inches(0.3))
         _escribir_texto(
             caja,
             nota,
@@ -1176,14 +1259,12 @@ def pptx_ensamblar(
             _crear_portada(prs, branding, texto, seccion.titulo, corte, titulo_skill)
         elif seccion.tipo == "resumen":
             _crear_resumen(prs, branding, texto, seccion.titulo)
-        elif seccion.tipo == "cierre":
+        elif seccion.tipo in {"cierre", "texto"}:
             _crear_cierre(prs, branding, texto, seccion.titulo, seccion.clave)
         else:
             definicion = definiciones.get(seccion.clave)
             if definicion is None:
-                raise PptxError(
-                    "E-PPT-040", f"la gráfica {seccion.clave!r} no está en charts.yaml"
-                )
+                raise PptxError("E-PPT-040", f"la gráfica {seccion.clave!r} no está en charts.yaml")
             es_tabla = definicion.get("tipo") == "tabla"
             crear, fuentes = (_crear_tabla, tablas) if es_tabla else (_crear_grafica, graficas)
             crear(
@@ -1198,6 +1279,9 @@ def pptx_ensamblar(
                 metricas,
                 corte,
             )
+
+    for slide in prs.slides:
+        _insertar_logo(slide, prs)
 
     _sustituir_en_presentacion(prs, metricas)
     _verificar_sin_marcadores(prs)

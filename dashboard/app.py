@@ -28,9 +28,9 @@ MENU = [
         "Modelo MPDC",
         [("mpdc_vintage", "Curvas de vintage"), ("mpdc_rentabilidad", "Riesgo × rentabilidad")],
     ),
-    ("E4", "Tickets", []),
-    ("E5", "Chat y copiloto", []),
-    ("E6", "Documentos", []),
+    ("E4", "Tickets", [("tickets", "Tickets")]),
+    ("E5", "Chat y copiloto", [("copiloto", "Chat y copiloto")]),
+    ("E6", "Documentos", [("documentos", "Documentos")]),
     ("E7", "Auditoría", []),
 ]
 

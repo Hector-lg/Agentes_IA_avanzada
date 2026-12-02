@@ -6,15 +6,38 @@
 | **Profesor** |  |
 | **Materia** | Inteligencia artificial avanzada para la ciencia de datos (TC3009C.621) |
 | **Fecha de entrega** | 13/11/2026 |
-| **Versión** | 1.2 (30/11/2026): supuestos S-01 y S-08 y fórmula de margen alineados con el corte 202609 |
+| **Versión** | 1.3 (01/12/2026): estado de la implementación local E4/E6 y plataforma común alineado con la implementación vigente |
 | **Documento técnico** | [`Manual_Tecnico_Plataforma_BaseCards.md`](Manual_Tecnico_Plataforma_BaseCards.md) detalla cómo se construye lo que este PRD pide |
 
+**Cómo leer las siglas.** La primera vez que aparece una abreviación se escribe su significado; las siguientes usan la forma corta. El glosario de la sección 14 conserva las definiciones y la tabla siguiente reúne las más frecuentes:
+
+| Sigla o abreviación | Significado |
+|---|---|
+| IA | Inteligencia artificial. |
+| Implementación local | Implementación ejecutable actual del proyecto; las capacidades no conectadas quedan como capacidades objetivo. |
+| E0–E7 | Etapas del pipeline: plataforma, ingesta, modelo, diagnóstico, tickets, copiloto, archivos y revisión. |
+| LLM | *Large language model*, modelo de lenguaje grande. |
+| API | *Application programming interface*, interfaz de programación de aplicaciones. |
+| MPDC | Modelo de Pronóstico de Desempeño por Cohorte. |
+| GCL/NCL | *Gross Credit Loss* (pérdida bruta) y *Net Credit Loss* (pérdida neta). |
+| MOB | *Month on Book*, meses desde la apertura de la cuenta. |
+| CSV | *Comma-separated values*, valores separados por comas. |
+| JSON/YAML | Formatos de texto estructurado: *JavaScript Object Notation* y *YAML Ain't Markup Language*. |
+| DSL | *Domain-specific language*, lenguaje de dominio específico; aquí, el lenguaje cerrado de `metrics.yaml`. |
+| KPI | *Key performance indicator*, indicador clave de desempeño. |
+| JWT / RBAC / RLS | *JSON Web Token* (credencial firmada), *role-based access control* (control por roles) y *row-level security* (control por fila). |
+| OIDC / JWKS | *OpenID Connect* (autenticación) y *JSON Web Key Set* (claves públicas para validar tokens). |
+| MCP / REST / SSE | *Model Context Protocol* (conexión con herramientas), *Representational State Transfer* (interfaces HTTP) y *Server-sent events* (eventos enviados por el servidor). |
+| RAG / SIEM | *Retrieval-augmented generation* (generación con recuperación) y *Security information and event management* (gestión de eventos de seguridad). |
+| CQR / SHAP | Regresión cuantílica conformalizada y *SHapley Additive exPlanations*, atribuciones de variables de un modelo. |
+| GPU/CPU/RAM | Procesador gráfico, procesador central y memoria principal. |
+| PDF/PPTX/DOCX/XLSX | Formatos de documento, presentación, procesador de texto y hoja de cálculo. |
 
 ---
 
 ## 1. Resumen
 
-El proyecto entrega una plataforma de IA para el área de Data Science de Banamex que valida, analiza, explica y reporta el desempeño de la cartera de tarjetas de crédito a partir del cubo Base Cards. Corre completa en servidores locales con modelos de lenguaje de pesos abiertos: ningún dato sale de la máquina ni del perímetro del banco.
+El proyecto entrega una plataforma de IA (inteligencia artificial) para el área de Data Science (ciencia de datos) de Banamex que valida, analiza, explica y reporta el desempeño de la cartera de tarjetas de crédito a partir del cubo Base Cards. Corre completa en servidores locales con modelos de lenguaje grande (LLM, *large language model*) de pesos abiertos: ningún dato sale de la máquina ni del perímetro del banco.
 
 **Para quién.** Analistas de datos, dueños de datos y líderes de riesgo del área de Data Science.
 
@@ -29,7 +52,7 @@ El proyecto entrega una plataforma de IA para el área de Data Science de Baname
 
 ```mermaid
 flowchart LR
-    CSV["CSV del corte"] --> E1["E1 Ingesta y validación<br/>código, sin LLM"]
+    CSV["CSV (valores separados por comas) del corte"] --> E1["E1 Ingesta y validación<br/>código, sin LLM"]
     E1 -->|sin fallas críticas de esquema| E2["E2 Modelo de ML (MPDC)<br/>entrenamiento y scoring"]
     E1 -->|fallas críticas: no apto| E4
     E2 -->|predicciones_listas| E3["E3 Desviaciones y diagnóstico<br/>código + subagente LLM"]
@@ -46,6 +69,14 @@ flowchart LR
 ```
 
 Cada corte del cubo pasa por validación determinista (E1), scoring del MPDC (E2), diagnóstico de desviaciones (E3) y tickets (E4). El Copiloto (E5) y el generador de archivos (E6) trabajan bajo demanda, y todo termina en revisión humana y auditoría (E7) (sección 4).
+
+**Estado de la implementación local (01/12/2026).** Esta tabla distingue la capacidad objetivo de lo que ya está operativo en el repositorio:
+
+| Capacidad | Estado comprobado |
+|---|---|
+| E4 Tickets | Página Streamlit con hallazgos K-01, generación bajo demanda, feedback, cierre y dictamen; la bandeja actual es SQLite local configurable por `BANDEJA_TICKETS`. Postgres, RLS, outbox, notificaciones y conectores MCP/REST quedan pendientes. |
+| E6 Presentaciones | API y portal para skills, parámetros de corte/cohorte/MOB, PPTX, PDF, miniaturas, deck de ejemplo y decisiones separadas de skill/publicación; `PostgresSaver` es opcional y hay fallback a `InMemorySaver`. Upload de paquetes y DOCX/XLSX/ODT/ODS no forman parte del flujo HTTP actual. |
+| E0/E7 Plataforma | JWT, `RunContext`, auditoría común, cola genérica y rutas de aprobación existen como piezas separadas. E6 conserva su ruta y bitácora propias; no usa la cola genérica ni `/aprobaciones/{id}`. |
 
 **Dónde corre.** En la computadora del Tec (servidor Linux sin entorno gráfico) con Docker Compose, y en los servidores del banco sin internet con el mismo paquete (sección 9).
 
@@ -103,9 +134,9 @@ El sistema es un pipeline de ocho etapas con orden fijo. Cada vez que llega un c
 | E1 | Ingesta y validación determinista | Agente de Soporte, nodos de código sin LLM | CSV del corte | Parquet del corte; hallazgos de reglas R-, P-, N-, C-; dictamen preliminar. Tablas `cortes` y `hallazgos` en Postgres | E2 si no hay fallas críticas de esquema; si las hay, E4 con dictamen «no apto» |
 | E2 | Modelo de ML: entrenamiento y scoring | Código del Integrante 1 | Parquet del corte y cortes anteriores aptos | Modelos en MLflow; tabla `predicciones_cohorte`; Parquet de predicciones; API; evento `predicciones_listas` | E3, E5, E6, dashboards |
 | E3 | Detección de desviaciones y diagnóstico | Agente de Soporte: código + subagente LLM `diagnosticar` | Hallazgos de E1 + predicciones de E2 | Hallazgos K-01; diagnóstico JSON por hallazgo; prioridad y confianza calculadas en código | E4 |
-| E4 | Tickets y escalamiento | Agente de Soporte + conector de tickets (código) | Hallazgos diagnosticados | Tickets en la bandeja local y réplica externa; notificaciones; dictamen final apto / no apto | E7 |
+| E4 | Tickets y escalamiento | Agente de Soporte + conector de tickets (código) | Hallazgos diagnosticados | En la implementación local, tickets en bandeja SQLite local, feedback, cierre y dictamen; la réplica externa, las notificaciones y la bandeja Postgres son capacidades objetivo | E7 |
 | E5 | Consulta y análisis | Copiloto de análisis (LLM + herramientas de lectura) | Pregunta del analista | JSON de análisis + borrador de memo | E6 si se pide el memo como archivo; si no, E7 |
-| E6 | Generación de archivos | Agente Creador de Presentaciones y Documentos (LLM + código) | Paquete curado por el analista + skill | Borrador del archivo + reporte de verificación de cifras | E7 |
+| E6 | Generación de archivos | Agente Creador de Presentaciones y Documentos (LLM + código) | En la implementación local, skill y parámetros de corte/cohorte/MOB; objetivo: paquete curado | En la implementación local, borrador PPTX, PDF, miniaturas, deck de ejemplo y reporte de verificación; upload y multiformato quedan como objetivo | E7 |
 | E7 | Revisión humana, publicación y auditoría | Analista y líder de riesgo (humanos); código de la plataforma | Borradores y acciones que esperan aprobación | Aprobación o rechazo; versión publicada; registro inmutable | Fin |
 
 El LLM interviene solo en E3, E5 y E6, y en la clasificación de mensajes de texto libre del supervisor (E0). Las cifras, prioridades, permisos y decisiones de flujo salen siempre de código (sección 7.1).
@@ -366,7 +397,7 @@ Todos los agentes siguen el mismo patrón: razonan, usan herramientas, reúnen e
 | Supervisor | E0 | Cualquier mensaje o evento | Clasifica la intención de un mensaje de texto libre | Enruta los eventos del sistema por tipo | Elección del grafo que atiende la petición |
 | Agente de Soporte de Datos | E1, E3, E4 | Carga de corte, botón «revalidar», programación mensual | Diagnóstico de causa y redacción del ticket (subagente `diagnosticar`, loop ReAct, máximo 8 iteraciones) | Esquema, reglas, anomalías, comparación con el MPDC, agrupación de hallazgos, contexto precargado, prioridad, confianza, tabla de decisión | Dictamen apto / no apto; tickets con evidencia, causa, solución y confianza |
 | Copiloto de análisis | E5 | Pregunta del analista en el portal | Clasificación de la pregunta, plan de consulta (loop ReAct en el nodo Análisis), interpretación y recomendación | Consultas al cubo y al MPDC, validación de la salida, bandera de revisión humana | JSON de análisis y borrador de memo |
-| Agente Creador de Presentaciones y Documentos | E6 | Solicitud del analista con paquete curado y skill | Narrativa de cada sección con marcadores y sin números, selección de skill, propuesta de skill nueva | Validación del paquete, métricas (`metrics.yaml`), gráficas, ensamblado, verificación de cifras, conversión | Borrador del archivo + reporte de verificación |
+| Agente Creador de Presentaciones y Documentos | E6 | Solicitud del analista con paquete curado y skill | Narrativa de cada sección con marcadores y sin números (la skill la elige el analista; la propuesta de skill nueva la arma el código) | Validación del paquete, métricas (`metrics.yaml`), gráficas, ensamblado, verificación de cifras, conversión | Borrador del archivo + reporte de verificación |
 
 **Lo que ningún agente puede hacer:**
 
@@ -402,6 +433,8 @@ Todos los agentes siguen el mismo patrón: razonan, usan herramientas, reúnen e
 ### 7.2 Agente de Soporte de Datos
 
 *Etapa del pipeline: E1 — Validación, E3 — Diagnóstico, E4 — Tickets*
+
+**Implementación de la plataforma local.** E4 calcula hallazgos K-01 bajo demanda y los guarda en una bandeja SQLite local con feedback, cierre y dictamen. La bandeja Postgres con RLS, las vistas por propietario/área/rol, las notificaciones y la réplica MCP/REST son el diseño objetivo, no la implementación actual.
 
 - **Disparador:** carga de un corte, botón «revalidar» del portal o programación mensual.
 - **Entradas:** CSV del corte (E1); predicciones del MPDC (E2); diccionario, reglas e incidentes previos (memoria documental y organizacional, sección 8.4).
@@ -439,11 +472,13 @@ El Copiloto es un grafo de tres nodos en orden fijo: **Triage → Análisis → 
 
 *Etapa del pipeline: E6 — Generación de archivos*
 
+**Implementación de la plataforma local.** El flujo HTTP actual recibe una skill y parámetros de corte, cohorte y MOB; el servicio resuelve el archivo de datos desde la configuración del workspace. Expone PPTX, PDF, miniaturas y deck de ejemplo, con aprobación separada para skill y publicación. La carga de paquetes y los ensambladores DOCX/XLSX/ODT/ODS quedan en el alcance objetivo hasta que exista su ruta de integración.
+
 - **Disparador:** solicitud del analista con un paquete de datos curados y una skill.
 - **Entradas:** paquete curado (`.xlsx`, `.csv` o `.parquet`) y, si la skill lo pide, predicciones del MPDC.
 - **Herramientas:** `paquete_validar`, `metricas_calcular`, `graficas_generar`, `pptx_ensamblar`, `docx_ensamblar`, `xlsx_ensamblar`, `datos_exportar`, `texto_renderizar`, `documento_verificar_cifras`, `documento_convertir`, `documento_miniaturas`, `skill_proponer_borrador` y `run_python` (en sandbox sin red).
 - **Qué hace el código:** valida el paquete contra `schema.json`, calcula métricas con `metrics.yaml`, genera gráficas, ensambla y convierte el archivo, y verifica cada cifra.
-- **Qué decide el LLM:** la skill que corresponde, la narrativa de cada sección (con marcadores, sin números) y, si aparecen campos nuevos, la propuesta de skill nueva. Las secciones se redactan en paralelo con el subagente `redactar_seccion`, que recibe el objetivo de su sección y un resumen de las métricas, no el paquete completo.
+- **Qué decide el LLM:** solo la narrativa de cada sección (con marcadores, sin números). La skill la elige el analista en el portal (o el campo `skill` de la API); el LLM no la escoge. Detectar campos o categorías nuevas y armar el borrador de skill lo hace el código (`paquete_validar` y `skill_proponer_borrador`), igual que pedir una skill nueva desde el portal (`skill_derivar`). Elegir la skill a partir de un mensaje libre le tocaría al supervisor de intención (E0), que todavía no existe. Las secciones se redactan en paralelo con el subagente `redactar_seccion`, que recibe el objetivo de su sección y un resumen de las métricas, no el paquete completo.
 - **Salida:** borrador del archivo y reporte de verificación de cifras.
 - **Aprobación humana:** el analista aprueba el archivo antes de publicarlo. Las skills nuevas las aprueba el rol `lider_riesgo` (S-09).
 
@@ -496,7 +531,7 @@ Por exigencia de privacidad del banco, solo se usan modelos de pesos abiertos in
 LangGraph (licencia MIT) se usa como librería dentro de nuestros propios procesos, sin servicios gestionados de terceros. Se eligió por:
 
 - grafos de estado explícitos que mezclan nodos deterministas y nodos con LLM;
-- checkpoints en nuestro Postgres;
+- checkpoints en Postgres cuando la aplicación de producción tiene `AGENT_DB_URL`; en local y pruebas se usa `InMemorySaver` como fallback;
 - `interrupt()`, que pausa un grafo hasta la aprobación humana;
 - `Send`, que lanza subagentes en paralelo;
 - compatibilidad con cualquier modelo servido por Ollama o vLLM.
@@ -536,6 +571,8 @@ Se descartó Claude Agent SDK porque depende de modelos Claude.
 - **Identidad y roles:** Keycloak con usuarios locales en el Tec; en el banco, Keycloak se federa al directorio corporativo (S-19). Roles: `analista`, `dueno_datos`, `lider_riesgo`, `admin`, `auditor` y cuentas de servicio por agente.
 - **Aislamiento por usuario:** carpetas `entrada/{user_id}`, `workspaces/{user_id}/{sesion}` y `artefactos/{user_id}`, con Row-Level Security en Postgres. Cada artefacto registra dueño, agente que lo creó, ejecución, skill y versión, hashes de entrada y salida, modelo LLM, estado y aprobador. La bitácora registra «agente X actuando en nombre de usuario Y».
 
+**Estado de la implementación local.** El portal aplica RBAC para construir el menú. La autorización de E6 se valida en la API con JWT y `RunContext`; la página E4 local todavía no filtra la bandeja SQLite por propietario, área o rol. E5 Chat y E7 Auditoría no son páginas funcionales del menú actual.
+
 ### 8.4 Memoria
 
 *Etapa del pipeline: E0*
@@ -551,6 +588,8 @@ Se descartó Claude Agent SDK porque depende de modelos Claude.
 El modelo no recuerda nada entre llamadas: en cada vuelta se le reenvía el contexto completo. Por eso la evidencia completa vive en el estado del grafo y al prompt solo llega un resumen acotado (manual técnico, sección 4.5).
 
 ### 8.5 Tickets agnósticos
+
+**Estado de la implementación local.** La página E4 usa `BandejaTickets` sobre SQLite local, configurable con `BANDEJA_TICKETS`. El diseño Postgres/RLS, las vistas por propietario/rol/área, la bandeja de salida, los reintentos, las notificaciones y los conectores MCP/REST descritos abajo aún no están integrados.
 
 *Etapa del pipeline: E4 — Tickets y escalamiento*
 
@@ -583,8 +622,10 @@ Todos los formatos pasan por la verificación de cifras. No se generan formatos 
 *Etapa del pipeline: E7*
 
 - **Revisión humana:** las acciones irreversibles y las publicaciones quedan en espera (`interrupt()`) hasta que el rol correspondiente aprueba o rechaza en el portal.
-- **Auditoría:** tabla de solo inserción con cadena de hashes. Registra entrada, salida, herramienta, usuario, agente y fecha, y se exporta al SIEM del banco.
+- **Auditoría:** `src/basecards/plataforma/auditoria.py` mantiene una cadena de solo inserción con hash SHA-256 en memoria o Postgres según la disponibilidad de `APP_DB_URL`. E6 conserva además `BitacoraJSONL` para el comentario completo y la idempotencia por `id`, y replica cada decisión nueva a la auditoría común. La exportación JSONL existe; el envío efectivo al SIEM queda pendiente.
 - **Observabilidad:** trazas de agentes en MLflow (cada vuelta con los tokens enviados y recibidos), métricas con OpenTelemetry y logs en JSON.
+
+**Aprobaciones de la implementación local.** E6 usa `POST /presentaciones/{id}/decision`, con `aprobar`, `solicitar_cambios`, `rechazar` y vencimiento de la aprobación de skill. La cola común `POST /aprobaciones/{id}` solo admite `aprobar`/`rechazar` para grafos que usan `esperar_aprobacion`; no es el mecanismo de E6.
 
 ---
 
@@ -962,11 +1003,15 @@ Estos elementos quedan fuera de las 2 semanas y forman la siguiente etapa del si
 
 | Término | Definición |
 |---|---|
+| IA | Inteligencia artificial. |
+| Implementación local | Implementación ejecutable actual del proyecto; las capacidades no conectadas quedan como capacidades objetivo. |
+| API | *Application programming interface*, interfaz de programación de aplicaciones. |
+| E0–E7 | Etapas del pipeline descritas en la sección 4. |
 | Agent Skills | Estándar abierto para empaquetar skills de agentes (agentskills.io) |
 | Agente | Programa que usa un LLM para razonar, llamar herramientas y encadenar pasos |
 | Alucinación | Respuesta del LLM no respaldada por los datos |
 | Antirrepetición | Guardrail que bloquea una llamada a herramienta idéntica a una anterior y se lo informa al modelo |
-| Bandeja de tickets | Lista local de tickets de cada usuario en Postgres |
+| Bandeja de tickets | SQLite local en la implementación local; Postgres con RLS es el diseño objetivo |
 | Checkpoint | Estado guardado de un grafo para continuar o auditar |
 | Conector | Componente que replica tickets en una herramienta externa |
 | Confianza | Puntaje de 0 a 1 que calcula el código para cada diagnóstico (sección 6.7) |
@@ -1023,7 +1068,6 @@ Estos elementos quedan fuera de las 2 semanas y forman la siguiente etapa del si
 | Digest | Huella criptográfica que identifica una versión exacta de una imagen o modelo |
 | Docker / Docker Compose | Plataforma de contenedores / herramienta para levantar varios contenedores juntos |
 | DuckDB | Base de datos analítica embebida que consulta archivos Parquet |
-| E0–E7 | Etapas del pipeline (sección 4) |
 | FastAPI | Framework de Python para construir APIs |
 | GPU / VRAM | Procesador gráfico / su memoria, donde se cargan los modelos |
 | Helm | Gestor de paquetes para Kubernetes |

@@ -64,6 +64,7 @@ def test_embeddings_envia_num_ctx() -> None:
     emb = crear_embeddings(s)
     assert emb.num_ctx == s.llm_num_ctx
     assert emb.model == s.embed_model
+    assert emb.dimensions == s.embed_dim == 1024
 
 
 # --- RNF-03: solo URLs locales ----------------------------------------------
@@ -176,3 +177,123 @@ def test_leer_tokens_desde_usage_metadata() -> None:
 def test_leer_tokens_sin_datos() -> None:
     resp = types.SimpleNamespace(response_metadata={}, usage_metadata=None)
     assert leer_tokens(resp) is None
+
+
+# --- semáforo: el slot envuelve la llamada (issue 14) -----------------------
+
+
+def test_invoke_suelta_el_slot_si_falla(monkeypatch: pytest.MonkeyPatch) -> None:
+    from langchain_ollama import ChatOllama
+
+    from basecards.plataforma.semaforo import semaforo_en_memoria
+
+    semaforo = semaforo_en_memoria(1)
+    chat = crear_chat_model(_settings(), semaforo=semaforo, prioridad="copiloto")
+
+    def boom(self: object, *args: object, **kwargs: object) -> object:
+        del self, args, kwargs
+        assert semaforo.activos == 1
+        raise RuntimeError("falla")
+
+    monkeypatch.setattr(ChatOllama, "invoke", boom)
+    with pytest.raises(RuntimeError, match="falla"):
+        chat.invoke("hola")
+    assert semaforo.activos == 0
+
+
+def test_invoke_registra_tokens_y_prioridad(monkeypatch: pytest.MonkeyPatch) -> None:
+    from langchain_core.messages import AIMessage
+    from langchain_ollama import ChatOllama
+    from structlog.testing import capture_logs
+
+    from basecards.plataforma.semaforo import semaforo_en_memoria
+
+    semaforo = semaforo_en_memoria(1)
+    chat = crear_chat_model(_settings(), semaforo=semaforo)
+
+    def responder(self: object, *args: object, **kwargs: object) -> AIMessage:
+        del self, args, kwargs
+        return AIMessage(
+            content="ok",
+            response_metadata={"prompt_eval_count": 4, "eval_count": 2},
+        )
+
+    monkeypatch.setattr(ChatOllama, "invoke", responder)
+    with capture_logs() as eventos:
+        chat.invoke("hola", config={"configurable": {"agente": "soporte"}})
+    llamadas = [evento for evento in eventos if evento.get("event") == "llm_llamada"]
+    assert len(llamadas) == 1
+    assert llamadas[0]["prioridad"] == "ticket"
+    assert llamadas[0]["tokens_entrada"] == 4
+    assert llamadas[0]["tokens_salida"] == 2
+    assert llamadas[0]["error"] is None
+    assert semaforo.activos == 0
+
+
+def test_sin_agente_entra_como_segundo_plano(monkeypatch: pytest.MonkeyPatch) -> None:
+    from langchain_core.messages import AIMessage
+    from langchain_ollama import ChatOllama
+    from structlog.testing import capture_logs
+
+    from basecards.plataforma.semaforo import semaforo_en_memoria
+
+    chat = crear_chat_model(_settings(), semaforo=semaforo_en_memoria(1))
+
+    def responder(self: object, *args: object, **kwargs: object) -> AIMessage:
+        del self, args, kwargs
+        return AIMessage(content="ok")
+
+    monkeypatch.setattr(ChatOllama, "invoke", responder)
+    with capture_logs() as eventos:
+        chat.invoke("hola")
+    llamadas = [evento for evento in eventos if evento.get("event") == "llm_llamada"]
+    assert llamadas[0]["prioridad"] == "segundo_plano"
+
+
+def test_batch_no_pasa_del_tope(monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+    import time
+
+    from langchain_core.messages import AIMessage
+    from langchain_ollama import ChatOllama
+
+    from basecards.plataforma.semaforo import semaforo_en_memoria
+
+    semaforo = semaforo_en_memoria(1)
+    chat = crear_chat_model(_settings(), semaforo=semaforo, prioridad="copiloto")
+    lock = threading.Lock()
+    estado = {"actual": 0, "maximo": 0}
+
+    def lento(self: object, *args: object, **kwargs: object) -> AIMessage:
+        del self, args, kwargs
+        with lock:
+            estado["actual"] += 1
+            estado["maximo"] = max(estado["maximo"], estado["actual"])
+        time.sleep(0.05)
+        with lock:
+            estado["actual"] -= 1
+        return AIMessage(content="ok")
+
+    monkeypatch.setattr(ChatOllama, "invoke", lento)
+    assert chat.batch(["a", "b", "c"])
+    assert estado["maximo"] == 1
+    assert semaforo.activos == 0
+
+
+def test_stream_suelta_el_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+    from langchain_core.messages import AIMessageChunk
+    from langchain_ollama import ChatOllama
+
+    from basecards.plataforma.semaforo import semaforo_en_memoria
+
+    semaforo = semaforo_en_memoria(1)
+    chat = crear_chat_model(_settings(), semaforo=semaforo, prioridad="presentacion")
+
+    def falso(self: object, *args: object, **kwargs: object):
+        del self, args, kwargs
+        assert semaforo.activos == 1
+        yield AIMessageChunk(content="a")
+
+    monkeypatch.setattr(ChatOllama, "stream", falso)
+    assert [chunk.content for chunk in chat.stream("hola")] == ["a"]
+    assert semaforo.activos == 0

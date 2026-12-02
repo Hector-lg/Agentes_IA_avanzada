@@ -10,6 +10,8 @@ código (PRD §8.1).
 
 from __future__ import annotations
 
+from basecards.plataforma.aprobacion import encolar, esperar_aprobacion, reanudar
+from basecards.plataforma.auditoria import exportar_jsonl, registrar, verificar_cadena
 from basecards.plataforma.config import Perfil, PerfilHardware, Settings, obtener_settings
 from basecards.plataforma.contexto import RunContext, thread_id
 from basecards.plataforma.contexto_prompt import ensamblar_contexto
@@ -30,6 +32,8 @@ from basecards.plataforma.memoria import (
     olvidar_preferencias,
 )
 from basecards.plataforma.policy import Decision, check
+from basecards.plataforma.rag import buscar, fusion_rrf, indexar
+from basecards.plataforma.semaforo import slot
 
 __all__ = [
     "Decision",
@@ -41,6 +45,7 @@ __all__ = [
     "RunContext",
     "Settings",
     "archivar_checkpoints",
+    "buscar",
     "check",
     "config_loop",
     "construir_loop_react",
@@ -48,13 +53,22 @@ __all__ = [
     "crear_checkpointer",
     "crear_embeddings",
     "crear_store",
+    "encolar",
     "ensamblar_contexto",
+    "esperar_aprobacion",
     "estado_inicial",
+    "exportar_jsonl",
+    "fusion_rrf",
     "herramienta_segura",
     "herramientas_de",
+    "indexar",
     "leer_tokens",
     "obtener_settings",
     "olvidar_preferencias",
+    "reanudar",
+    "registrar",
+    "slot",
     "thread_id",
+    "verificar_cadena",
     "verificar_contexto",
 ]

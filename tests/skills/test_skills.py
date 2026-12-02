@@ -187,7 +187,7 @@ def test_listar_incluye_la_skill_aprobada() -> None:
     por_nombre = {resumen.nombre: resumen for resumen in resumenes}
     assert "seguimiento-cosechas" in por_nombre
     resumen = por_nombre["seguimiento-cosechas"]
-    assert resumen.version == "1.0.0"
+    assert resumen.version == "1.1.0"
     assert resumen.origen == "aprobadas"
     assert resumen.valido
     assert resumen.salidas == ["pptx", "pdf"]
@@ -196,7 +196,7 @@ def test_listar_incluye_la_skill_aprobada() -> None:
 def test_leer_devuelve_los_archivos() -> None:
     datos = skills_leer("seguimiento-cosechas")
     assert datos["origen"] == "aprobadas"
-    assert datos["metadata"]["version"] == "1.0.0"
+    assert datos["metadata"]["version"] == "1.1.0"
     assert set(datos["archivos"]) == {
         "SKILL.md",
         "schema.json",
@@ -230,3 +230,11 @@ def test_borrador_ajeno_no_es_visible(tmp_path: Path) -> None:
 
     datos = skills_leer("seguimiento-cosechas", raiz=base, user_id="otro")
     assert datos["origen"] == "borradores"
+
+
+def test_el_hash_no_cambia_con_los_finales_de_linea(tmp_path: Path) -> None:
+    lf, crlf = tmp_path / "lf", tmp_path / "crlf"
+    for carpeta, fin in ((lf, b"\n"), (crlf, b"\r\n")):
+        carpeta.mkdir()
+        (carpeta / "SKILL.md").write_bytes(b"uno" + fin + b"dos" + fin)
+    assert skill_hash_contenido(lf) == skill_hash_contenido(crlf)

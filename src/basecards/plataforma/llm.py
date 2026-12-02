@@ -3,7 +3,8 @@
 Encapsula el servidor de inferencia (Ollama en el MVP, vLLM en producción) detrás
 de ``LLM_PROVIDER`` para que el resto del código no dependa del backend. Toda
 petición lleva ``num_ctx = LLM_NUM_CTX`` porque Ollama asigna 4,096 tokens por
-omisión y, al pasarse, descarta mensajes completos sin avisar.
+omisión y, al pasarse, descarta mensajes completos sin avisar. Cada llamada
+toma un slot del semáforo global antes de salir y lo suelta al terminar.
 
 Reglas aplicadas:
 
@@ -13,18 +14,31 @@ Reglas aplicadas:
 - RNF-03: privacidad; solo se permiten URLs de loopback o red interna.
 - ADR-02: Ollama en MVP, vLLM en producción, mismo código vía ``LLM_PROVIDER``.
 - ADR-11: la ventana de contexto se verifica y se envía en cada petición.
+- RP-01 / Manual §4.11: como máximo ``LLM_MAX_CONCURRENCY`` llamadas a la vez.
+- RNF-08: cada llamada deja tokens y duración en el log. MLflow no es esta etapa.
 """
 
 from __future__ import annotations
 
 import ipaddress
+import time
+from collections.abc import AsyncIterator, Iterator
 from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
+import structlog
 from langchain_ollama import ChatOllama, OllamaEmbeddings
 
 from basecards.plataforma.config import Settings, obtener_settings
+from basecards.plataforma.semaforo import (
+    ESPERA_SLOT_S,
+    Semaforo,
+    normalizar_prioridad,
+    slot,
+)
+
+log = structlog.get_logger(__name__)
 
 #: temperatura baja fija para salidas deterministas y llamadas a herramientas.
 TEMPERATURA = 0.1
@@ -32,6 +46,14 @@ TEMPERATURA = 0.1
 SEMILLA_PRUEBAS = 42
 #: nombres de host internos aceptados además de las direcciones de loopback.
 HOSTS_INTERNOS = frozenset({"ollama", "localhost", "host.docker.internal"})
+#: Sin prioridad ni agente, la llamada no se adelanta a la cola.
+_PRIORIDAD_DEFAULT = "segundo_plano"
+_AGENTE_A_PRIORIDAD = {
+    "soporte": "ticket",
+    "presentaciones": "presentacion",
+    "copiloto": "copiloto",
+    "tarea": "segundo_plano",
+}
 
 
 class LLMError(RuntimeError):
@@ -77,17 +99,25 @@ def crear_chat_model(
     formato: dict[str, Any] | str | None = None,
     semilla: int | None = None,
     rapido: bool = False,
+    prioridad: str | None = None,
+    semaforo: Semaforo | None = None,
 ) -> ChatOllama:
-    """Crea el modelo de chat con ``num_ctx`` y temperatura fijos.
+    """Crea el modelo de chat con ``num_ctx``, temperatura fijos y semáforo.
 
     - ``formato``: esquema JSON (o ``"json"``) para salidas estructuradas y
       llamadas a herramientas.
     - ``semilla``: fija ``seed`` para reproducibilidad (usar ``SEMILLA_PRUEBAS``
       en pruebas).
     - ``rapido``: usa ``LLM_MODEL_FAST`` en vez de ``LLM_MODEL_MAIN``.
+    - ``prioridad``: si viene, gana sobre el agente del ``RunContext``. Si no,
+      la llamada usa ``configurable["prioridad"]``, luego el agente, y si
+      tampoco hay, entra como ``segundo_plano``.
+    - ``semaforo``: el de las pruebas. En runtime se usa Redis o la cola local.
     """
     settings = settings or obtener_settings()
     _exigir_host_local(settings)
+    if prioridad is not None:
+        prioridad = normalizar_prioridad(prioridad)
     modelo = settings.llm_model_fast if rapido else settings.llm_model_main
     parametros: dict[str, Any] = {
         "model": modelo,
@@ -100,7 +130,10 @@ def crear_chat_model(
         parametros["format"] = formato
     if semilla is not None:
         parametros["seed"] = semilla
-    return ChatOllama(**parametros)
+    chat = ChatConSemaforo(**parametros)
+    object.__setattr__(chat, "_prioridad_fija", prioridad)
+    object.__setattr__(chat, "_semaforo", semaforo)
+    return chat
 
 
 def crear_embeddings(settings: Settings | None = None) -> OllamaEmbeddings:
@@ -113,6 +146,7 @@ def crear_embeddings(settings: Settings | None = None) -> OllamaEmbeddings:
         model=settings.embed_model,
         base_url=settings.ollama_base_url,
         num_ctx=settings.llm_num_ctx,
+        dimensions=settings.embed_dim,
     )
 
 
@@ -213,3 +247,198 @@ def verificar_contexto(
             "La plataforma no arranca los agentes: sube OLLAMA_CONTEXT_LENGTH o baja LLM_NUM_CTX (RP-09).",
         )
     return asignado
+
+
+def resolver_prioridad(fija: str | None, config: Any | None) -> str:
+    """Prioridad de esta llamada: la fija, la del config, el agente, o el fondo."""
+    if fija:
+        return normalizar_prioridad(fija)
+    configurable: dict[str, Any] = {}
+    if isinstance(config, dict):
+        crudo = config.get("configurable") or {}
+        if isinstance(crudo, dict):
+            configurable = crudo
+    explicita = configurable.get("prioridad")
+    if isinstance(explicita, str) and explicita.strip():
+        return normalizar_prioridad(explicita)
+    agente = configurable.get("agente")
+    if not agente:
+        ctx = configurable.get("contexto")
+        if isinstance(ctx, dict):
+            agente = ctx.get("agente")
+        elif ctx is not None:
+            agente = getattr(ctx, "agente", None)
+    if isinstance(agente, str) and agente in _AGENTE_A_PRIORIDAD:
+        return _AGENTE_A_PRIORIDAD[agente]
+    return _PRIORIDAD_DEFAULT
+
+
+def _tokens_salida(respuesta: Any) -> int | None:
+    """Tokens generados, si el servidor los reporta."""
+    metadatos = getattr(respuesta, "response_metadata", None)
+    if isinstance(metadatos, dict) and metadatos.get("eval_count") is not None:
+        return int(metadatos["eval_count"])
+    uso = getattr(respuesta, "usage_metadata", None)
+    if isinstance(uso, dict) and uso.get("output_tokens") is not None:
+        return int(uso["output_tokens"])
+    return None
+
+
+def _registrar_llamada(
+    modelo: str,
+    prioridad: str,
+    respuesta: Any,
+    inicio: float,
+    error: str | None,
+) -> None:
+    """RNF-08 en el log. No abre MLflow ni OpenTelemetry."""
+    log.info(
+        "llm_llamada",
+        modelo=modelo,
+        prioridad=prioridad,
+        tokens_entrada=leer_tokens(respuesta),
+        tokens_salida=_tokens_salida(respuesta),
+        duracion_s=round(time.perf_counter() - inicio, 4),
+        error=error,
+    )
+
+
+class ChatConSemaforo(ChatOllama):
+    """``ChatOllama`` que toma y suelta el slot en cada llamada pública.
+
+    ``bind_tools`` devuelve un ``Runnable`` que vuelve a entrar por ``invoke``,
+    así que el loop ReAct también pasa por el semáforo. ``batch`` no ocupa un
+    slot extra: cada elemento llama a ``invoke`` y ahí se cuenta.
+    """
+
+    def invoke(
+        self,
+        input: Any,
+        config: Any | None = None,
+        *,
+        stop: list[str] | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        return self._con_slot(
+            config,
+            lambda: super(ChatConSemaforo, self).invoke(input, config, stop=stop, **kwargs),
+        )
+
+    async def ainvoke(
+        self,
+        input: Any,
+        config: Any | None = None,
+        *,
+        stop: list[str] | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        async def correr() -> Any:
+            return await super(ChatConSemaforo, self).ainvoke(input, config, stop=stop, **kwargs)
+
+        return await self._con_slot_async(config, correr)
+
+    def stream(
+        self,
+        input: Any,
+        config: Any | None = None,
+        *,
+        stop: list[str] | None = None,
+        **kwargs: Any,
+    ) -> Iterator[Any]:
+        prioridad = resolver_prioridad(getattr(self, "_prioridad_fija", None), config)
+        inicio = time.perf_counter()
+        ultimo: Any = None
+        error: str | None = None
+        adquirido = False
+        try:
+            with slot(prioridad, ESPERA_SLOT_S, getattr(self, "_semaforo", None)) as adquirido:
+                for chunk in super().stream(input, config, stop=stop, **kwargs):
+                    ultimo = chunk
+                    yield chunk
+        except Exception as exc:
+            error = type(exc).__name__
+            raise
+        finally:
+            if adquirido:
+                _registrar_llamada(self.model, prioridad, ultimo, inicio, error)
+
+    async def astream(
+        self,
+        input: Any,
+        config: Any | None = None,
+        *,
+        stop: list[str] | None = None,
+        **kwargs: Any,
+    ) -> AsyncIterator[Any]:
+        prioridad = resolver_prioridad(getattr(self, "_prioridad_fija", None), config)
+        inicio = time.perf_counter()
+        ultimo: Any = None
+        error: str | None = None
+        adquirido = False
+        try:
+            with slot(prioridad, ESPERA_SLOT_S, getattr(self, "_semaforo", None)) as adquirido:
+                async for chunk in super().astream(input, config, stop=stop, **kwargs):
+                    ultimo = chunk
+                    yield chunk
+        except Exception as exc:
+            error = type(exc).__name__
+            raise
+        finally:
+            if adquirido:
+                _registrar_llamada(self.model, prioridad, ultimo, inicio, error)
+
+    def batch(
+        self,
+        inputs: list[Any],
+        config: Any | None = None,
+        *,
+        return_exceptions: bool = False,
+        **kwargs: Any,
+    ) -> list[Any]:
+        """Cada elemento entra por ``invoke`` y toma su propio slot."""
+        return super().batch(inputs, config, return_exceptions=return_exceptions, **kwargs)
+
+    async def abatch(
+        self,
+        inputs: list[Any],
+        config: Any | None = None,
+        *,
+        return_exceptions: bool = False,
+        **kwargs: Any,
+    ) -> list[Any]:
+        """Cada elemento entra por ``ainvoke`` y toma su propio slot."""
+        return await super().abatch(inputs, config, return_exceptions=return_exceptions, **kwargs)
+
+    def _con_slot(self, config: Any | None, correr: Any) -> Any:
+        prioridad = resolver_prioridad(getattr(self, "_prioridad_fija", None), config)
+        inicio = time.perf_counter()
+        respuesta: Any = None
+        error: str | None = None
+        adquirido = False
+        try:
+            with slot(prioridad, ESPERA_SLOT_S, getattr(self, "_semaforo", None)) as adquirido:
+                respuesta = correr()
+                return respuesta
+        except Exception as exc:
+            error = type(exc).__name__
+            raise
+        finally:
+            if adquirido:
+                _registrar_llamada(self.model, prioridad, respuesta, inicio, error)
+
+    async def _con_slot_async(self, config: Any | None, correr: Any) -> Any:
+        prioridad = resolver_prioridad(getattr(self, "_prioridad_fija", None), config)
+        inicio = time.perf_counter()
+        respuesta: Any = None
+        error: str | None = None
+        adquirido = False
+        try:
+            with slot(prioridad, ESPERA_SLOT_S, getattr(self, "_semaforo", None)) as adquirido:
+                respuesta = await correr()
+                return respuesta
+        except Exception as exc:
+            error = type(exc).__name__
+            raise
+        finally:
+            if adquirido:
+                _registrar_llamada(self.model, prioridad, respuesta, inicio, error)

@@ -39,6 +39,14 @@ class EstadoCopiloto(TypedDict, total=False):
     tokens_leidos: int
     salida: dict[str, Any] | None
     requiere_revision_humana: bool
+    #: La llena ``esperar_aprobacion`` al reanudar. El nodo que pausa no escribe.
+    decision_aprobacion: str | None
+    error_aprobacion: str | None
+    #: El nodo ``entregar`` la pone en verdadero solo si la decisión fue aprobar.
+    entregada: bool
+    #: Valor que escribió el modelo. El Cierre no lo publica en ``salida``.
+    confianza_llm: float | None
+    motivo_cierre: str
 
 
 def estado_inicial_copiloto(
@@ -59,6 +67,9 @@ def estado_inicial_copiloto(
         "tokens_leidos": 0,
         "salida": None,
         "requiere_revision_humana": False,
+        "decision_aprobacion": None,
+        "error_aprobacion": None,
+        "entregada": False,
     }
 
 

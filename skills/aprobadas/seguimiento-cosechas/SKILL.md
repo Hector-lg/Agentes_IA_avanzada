@@ -26,7 +26,8 @@ salidas: [pptx, pdf]
 4. Curvas Over30 vs. esperada — gráfica `curvas_over30`.
 5. Curvas NCL vs. esperada — gráfica `curvas_ncl`.
 6. Cohortes fuera de intervalo — tabla `fuera_intervalo`.
-7. Siguientes pasos — sin cifras nuevas.
+7. Conclusiones y consideraciones — 3 mensajes: qué concluye el corte con sus cifras clave, qué supuestos o limitaciones hay que considerar (por ejemplo, que los datos son sintéticos o que hay cosechas con pocos meses) y qué conviene vigilar en el siguiente corte.
+8. Siguientes pasos — acciones concretas, sin cifras nuevas.
 
 ## Reglas de redacción
 - **Action titles obligatorios:** cada título de una diapositiva de contenido es una oración completa que resume el hallazgo; nunca una etiqueta genérica.

@@ -150,6 +150,10 @@ services:
       - ./config:/app/config:ro
       - ./data:/app/data:ro
       - ./artefactos:/app/artefactos:ro
+      # E6 escribe borradores en skills/borradores: el montaje no puede ser de solo lectura.
+      - ./skills:/app/skills
+      # E6 (Integrante 3): borradores, miniaturas y archivos publicados por usuario
+      - ./artefactos/presentaciones:/app/artefactos/presentaciones
 
   # E2 (Integrante 1, issue #12): scoring del corte con transporte a Postgres (predicciones_cohorte
   # y la vista ranking_estrategias) y el evento predicciones_listas en Redis, y luego K-01 de E3.

@@ -24,15 +24,18 @@ PATRON_NUMERO = re.compile(r"\d+(?:[.,]\d+)?")
 
 # Valores que describen estructura o categorías, no cifras calculadas.
 PATRONES_PERMITIDOS = (
-    re.compile(r"\bMOB\s*\d+\b", re.IGNORECASE),
+    re.compile(r"\bMOB\s*\d+(?:\s*(?:,|y|a|e|-|–)\s*(?:MOB\s*)?\d+(?![\d.,]?\d|\s*%))*", re.IGNORECASE),
+    re.compile(r"\b(?:30|60|90)\s+d[ií]as\b", re.IGNORECASE),
     re.compile(r"\b\d{4}-Q[1-4]\b", re.IGNORECASE),
     re.compile(
         r"\b(?:ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic|enero|febrero|"
         r"marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)"
-        r"-\d{4}\b",
+        r"(?:-|\s+(?:de\s+)?)20\d{2}\b",
         re.IGNORECASE,
     ),
     re.compile(r"\b(?:30|60|90)\+(?!\d)"),
+    re.compile(r"\bOver\s?(?:30|60|90)\b", re.IGNORECASE),
+    re.compile(r"\b20\d{2}-?(?:0[1-9]|1[0-2])\b"),
     re.compile(r"\b(?:diapositiva|slide|secci[oó]n|figura|tabla)\s+\d+\b", re.IGNORECASE),
 )
 PATRON_LISTA = re.compile(r"(?m)^\s*(?:\d+[.)]|[-*•])\s*")
@@ -124,17 +127,21 @@ def _quitar_permitidos(texto: str) -> str:
     return PATRON_LISTA.sub(" ", restante)
 
 
-def contiene_cifras_literales(texto: str) -> bool:
-    """Indica si ``texto`` contiene cifras de negocio fuera de marcadores.
+def cifras_literales(texto: str) -> list[str]:
+    """Las cifras de negocio que ``texto`` trae fuera de marcadores, en orden de aparición.
 
     Se ignoran los números dentro de cualquier marcador, además de MOB,
     periodos, meses, categorías fijas de mora y referencias estructurales.
     """
     if not isinstance(texto, str):
-        return True
-    sin_marcadores = _enmascarar_marcadores(texto)
-    restante = _quitar_permitidos(sin_marcadores)
-    return PATRON_NUMERO.search(restante) is not None
+        return ["(texto inválido)"]
+    restante = _quitar_permitidos(_enmascarar_marcadores(texto))
+    return PATRON_NUMERO.findall(restante)
+
+
+def contiene_cifras_literales(texto: str) -> bool:
+    """Indica si ``texto`` contiene cifras de negocio fuera de marcadores."""
+    return bool(cifras_literales(texto))
 
 
 # Alias compatibles con la capa de herramientas existente.
@@ -146,6 +153,7 @@ __all__ = [
     "PATRON_MARCADOR",
     "Marcador",
     "MarcadorError",
+    "cifras_literales",
     "contiene_cifras_literales",
     "formatear_valor",
     "parsear",

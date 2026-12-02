@@ -1,6 +1,10 @@
 # Arquitectura del sistema Base Cards
 
-Este documento describe la arquitectura de extremo a extremo de la plataforma de IA para Data Science sobre el cubo Base Cards. Se organiza en cuatro bloques: visión general y acotamiento; núcleo analítico y modelos de ML; orquestación multiagente; y mapa de ejecución. Cada bloque abre con una síntesis conceptual y continúa con el detalle de contratos, estado, datos y componentes. Los términos técnicos y las siglas se definen en el glosario final. Las referencias de archivo que completan el contrato arquitectónico se marcan con la etiqueta literal `(pendiente / archivo)`.
+**Versión documental:** 0.4 (01/12/2026), alineada con el PRD v1.3 y el Manual técnico 0.4.
+
+**Estado de lectura.** Este documento separa el diseño objetivo de la implementación local ejecutable. E4 usa SQLite local; E6 conserva su ruta y bitácora propias, con `PostgresSaver` opcional y fallback a memoria; la auditoría común ya existe. PostgreSQL/RLS (control de acceso por fila) para tickets, conectores externos, jobs/SSE (eventos enviados por el servidor), upload multiformato y SIEM siguen siendo capacidades de evolución.
+
+Este documento describe la arquitectura de extremo a extremo de la plataforma de IA (inteligencia artificial) para Data Science (ciencia de datos) sobre el cubo Base Cards. Se organiza en cuatro bloques: visión general y acotamiento; núcleo analítico y modelos de aprendizaje automático (ML, *machine learning*); orquestación multiagente; y mapa de ejecución. Cada bloque abre con una síntesis conceptual y continúa con el detalle de contratos, estado, datos y componentes. Los términos técnicos y las siglas se definen en el glosario final. Las referencias de archivo que completan el contrato arquitectónico se marcan con la etiqueta literal `(pendiente / archivo)`.
 
 ## 1. Visión general, stack tecnológico y acotamiento del sistema
 
@@ -60,7 +64,7 @@ Las decisiones de diseño que sostienen el acotamiento son:
 - **Marcadores en lugar de cifras.** La narrativa usa expresiones como `{{m.<metrica>.<cohorte>.<MOBn>|<formato>}}`; el código sustituye cada marcador por el valor ya calculado y formateado.
 - **Humano en el ciclo.** Toda acción irreversible requiere una pausa `interrupt()` y una decisión autenticada.
 - **Aislamiento.** Los agentes leen fuentes autorizadas; el código generado y las conversiones se ejecutan en un sandbox sin red.
-- **Estado centralizado.** PostgreSQL conserva checkpoints, preferencias, evidencia, tickets y auditoría; los servicios no guardan estado local.
+- **Estado centralizado.** En la arquitectura objetivo PostgreSQL conserva checkpoints, preferencias, evidencia, tickets y auditoría. En la implementación local E6 usa `PostgresSaver` solo cuando `AGENT_DB_URL` está disponible; si no, usa `InMemorySaver` y conserva metadatos/artefactos en el filesystem.
 - **Datos sintéticos.** El MVP demuestra método y flujo; sus métricas no describen el desempeño real de la cartera.
 
 El MVP cubre el cubo Base Cards, las skills de negocio, los formatos estándar, la validación del corte, el MPDC, el diagnóstico, el copiloto, la generación de archivos y la revisión humana. Quedan fuera del acotamiento los cubos de otras áreas, los formatos propietarios de herramientas específicas y el acceso a la base principal del banco. La etiqueta `(pendiente / archivo)` identifica las referencias que completan el contrato arquitectónico.
@@ -215,9 +219,9 @@ La API valida el token JWT y crea un `RunContext` (contexto de ejecución) con `
 
 `crear_chat_model` construye `ChatOllama` (cliente de Ollama) con modelo, temperatura, semilla y `num_ctx` (ventana de contexto). `verificar_contexto` carga el modelo, consulta la ventana asignada y bloquea las rutas de agentes si es menor que `LLM_NUM_CTX`; `leer_tokens` registra los tokens leídos en cada respuesta. El loop ReAct (ciclo de razonamiento y acción) compartido usa `EstadoReAct` (estado tipado) con mensajes, llamadas, contexto precargado, pasos, tokens, salida, bandera de revisión y contadores de cierre sin evidencia, reintentos, resumen y motivo de cierre.
 
-`policy.check` (verificación de permisos) comprueba catálogo de herramientas, rol, efecto, límites, consultas de solo lectura, confianza y prioridad. `herramienta_segura` (envoltorio de cada herramienta) registra el resultado y acota la salida; `herramientas_de` entrega a cada agente solo su lista permitida; `registrar_regla` y `suscribir_bitacora` son los puntos de extensión para la política de tickets y la auditoría. `PostgresSaver` (checkpoint en PostgreSQL) guarda el estado; `PostgresStore` (almacén de preferencias) guarda las elecciones del usuario; `archivar_checkpoints` aplica la retención de 30 días; `ensamblar_contexto` ordena y acota el texto que recibe el LLM.
+`policy.check` (verificación de permisos) comprueba catálogo de herramientas, rol, efecto, límites, consultas de solo lectura, confianza y prioridad. `herramienta_segura` (envoltorio de cada herramienta) registra el resultado y acota la salida; `herramientas_de` entrega a cada agente solo su lista permitida; `registrar_regla` y `suscribir_bitacora` son los puntos de extensión para la política de tickets y la auditoría. `PostgresSaver` conserva checkpoints cuando `AGENT_DB_URL` está configurado y accesible; el servicio E6 usa `InMemorySaver` como fallback local. `PostgresStore` (almacén de preferencias) guarda las elecciones del usuario; `archivar_checkpoints` aplica la retención de 30 días; `ensamblar_contexto` ordena y acota el texto que recibe el LLM.
 
-La API expone `GET /health`, `POST /copiloto/preguntar` y `POST /aprobaciones/{id}`; `montar_score_cohorte` agrega las rutas del MPDC (sección 2.5), que exigen el mismo JWT salvo `/salud`. El supervisor de intención se referencia en `src/basecards/agentes/supervisor.py (pendiente / archivo)` y clasifica mensajes de texto libre con salida estructurada; los eventos se enrutan por código.
+La API expone `GET /health`, `POST /copiloto/preguntar`, rutas MPDC sin prefijo (`/score-cohorte`, `/salud`, `/modelo`, `/ranking-estrategias`, `/cohortes`), rutas E6 bajo `/presentaciones` y la aprobación genérica bajo `/aprobaciones/{id}`. Todas las rutas protegidas exigen JWT. E6 usa su propia ruta de decisión y no consume la cola genérica. El supervisor de intención se referencia en `src/basecards/agentes/supervisor.py (pendiente / archivo)` y clasifica mensajes de texto libre con salida estructurada; los eventos se enrutan por código.
 
 ### 3.3 Soporte de datos: ingesta, desviaciones y tickets
 
@@ -233,7 +237,7 @@ El copiloto es un grafo de orden fijo: Triage → Análisis → Reporte → Cier
 
 Las herramientas del copiloto son las de lectura del soporte más `modelo_comparar_estrategias`; `draft_risk_memo` y `recommend_action` solo producen texto y JSON; `datos_exportar` y `docx_ensamblar` permiten exportar el memo. El copiloto no tiene herramientas de escritura. La salida contiene nivel de riesgo, rentabilidad esperada, evidencia, drivers, acción sugerida, memo y bandera de revisión. Si el analista pide el memo como archivo, la generación de archivos recibe el JSON completo con su evidencia y las métricas usadas, no la conversación.
 
-La ruta `POST /copiloto/preguntar` arma el `RunContext`, el `thread_id` y la configuración de ejecución. El grafo se referencia en `src/basecards/agentes/copiloto/grafo.py (pendiente / archivo)` con los nodos `triage`, `analisis`, `reporte` y `cierre`.
+La ruta `POST /copiloto/preguntar` arma el `RunContext`, el `thread_id` y la configuración de ejecución. El grafo implementado se encuentra en `src/basecards/copiloto/grafo.py`, con los nodos `triage`, `analisis`, `reporte` y `cierre`.
 
 ### 3.5 Generación de presentaciones y documentos
 
@@ -241,8 +245,8 @@ El grafo implementado en `src/basecards/agentes/presentaciones/grafo.py` usa `Gr
 
 El flujo se compone de diez pasos:
 
-1. `validar_skill` llama `skill_validar` y detecta borradores o diferencias contra la línea base.
-2. `interrupt_skill` solicita al rol `lider_riesgo` la aprobación de una skill nueva o modificada; el nodo solo construye el payload, sin mover archivos ni escribir en la base.
+1. `validar_skill` llama `skill_validar` y detecta borradores o diferencias contra la línea base. `validar_paquete` compara el paquete con el `schema.json` (DuckDB); si trae campos o categorías nuevas, `proponer_skill` escribe un borrador en `skills/borradores/{user_id}/<nombre>-<versión>/` (RB-07).
+2. `probar_skill` corre `skill_validar` y `skillctl test` (si fallan, no hay pausa); `preparar_aprobacion_skill` arma el diff, el deck de ejemplo verificado, las cifras clave y el vencimiento; `interrupt_skill` solicita al rol `lider_riesgo` la aprobación, sin mover archivos ni escribir en la base, y revisa al reanudar que decida alguien distinto de quien propuso (S-09). La decisión (aprobar, solicitar cambios, rechazar o vencida) queda en la bitácora; al aprobar, `promover_skill` mueve la skill a `aprobadas/`, sube SemVer, recalcula el hash y hace commit y etiqueta `skill/<nombre>@<versión>` (RB-08).
 3. `calcular_metricas` llama `metricas_calcular` con cohorte, MOB y fuente.
 4. `planificar_graficas` distribuye con `Send` las gráficas `volumen_cosecha`, `curvas_over30`, `curvas_ncl` y `fuera_intervalo`; cada worker invoca `graficas_generar`.
 5. `preparar_secciones` lee el apartado de secciones de `SKILL.md` y produce un objetivo por diapositiva.
@@ -254,11 +258,13 @@ El flujo se compone de diez pasos:
 
 Las skills son carpetas con `SKILL.md`, `schema.json`, `metrics.yaml`, `charts.yaml` y `metadata.json`, con plantilla opcional. La skill aprobada `seguimiento-cosechas` declara siete secciones y las gráficas de volumen, Over30, NCL y cohortes fuera de intervalo. `metrics.yaml` usa un DSL (lenguaje de dominio cerrado) con `sum`, `count`, `+ - * /`, constantes y filtros; `metricas_calcular` lo traduce a una consulta de DuckDB y nunca usa `eval()`. `charts.yaml` declara tipo, título, ejes, series, bandas y topes de filas. El branding (identidad visual) vive en `config/branding/banamex.yaml` y en las plantillas `template_banamex.pptx` y `template_banamex.docx`; el código aplica paleta, tipografía, márgenes y layouts (disposiciones) sin consumir contexto del LLM.
 
+**Estado E6 de la implementación local.** `ServicioPresentaciones` crea trabajos con una skill aprobada y parámetros de corte/cohorte/MOB, guarda `trabajo.json` y ejecuta los grafos `llm` o `plantilla`. La API expone `/presentaciones/skills`, `/presentaciones`, consulta, archivo, miniaturas y decisión. `interrupt_skill` y `interrupt_publicacion` son pausas propias; la primera exige `lider_riesgo` distinto del autor y la segunda exige al analista propietario. El checkpointer Postgres es opcional; en local o ante un error se usa memoria. La carga de paquetes y la generación DOCX/XLSX/ODT/ODS no tienen todavía una ruta HTTP en esta implementación.
+
 ### 3.6 Revisión, publicación y auditoría
 
-La revisión recibe borradores y decisiones de los agentes. El analista aprueba o rechaza el archivo; el líder de riesgo aprueba skills nuevas o modificadas. La respuesta humana se conserva con actor, comentarios, timestamp y decisión. La auditoría registra entrada, salida, usuario, agente, modelo, skill, versión, hashes, decisión y fecha en una estructura append-only (solo adición) con cadena de hashes, y se exporta al SIEM del banco. La observabilidad registra trazas de agente en MLflow, métricas con OpenTelemetry y logs JSON.
+La revisión recibe borradores y decisiones de los agentes. El analista aprueba o rechaza el archivo; el líder de riesgo aprueba skills nuevas o modificadas. La respuesta humana se conserva con actor, comentarios, timestamp y decisión. La auditoría común vive en `src/basecards/plataforma/auditoria.py`: usa una cadena SHA-256 en memoria o Postgres según la disponibilidad de `APP_DB_URL`, y puede exportar JSONL. E6 conserva `BitacoraJSONL` para el comentario completo y la idempotencia por `id`, y `RegistroDecisionCompuesto` replica cada decisión nueva a la cadena común. El envío efectivo al SIEM todavía no está implementado. La observabilidad registra trazas de agente en MLflow, métricas con OpenTelemetry y logs JSON.
 
-La ruta `POST /aprobaciones/{id}` resuelve la aprobación y reanuda el grafo con `Command(resume=...)` y el mismo `thread_id`. El registro de auditoría se referencia en `src/basecards/seguridad/auditoria.py (pendiente / archivo)`.
+Hay dos mecanismos de aprobación separados. `POST /aprobaciones/{id}` resuelve filas de la cola común para grafos que usan `esperar_aprobacion` y solo acepta `aprobar`/`rechazar`. E6 usa `POST /presentaciones/{id}/decision`, que además admite `solicitar_cambios` y vencimiento de la aprobación de skill. El `thread_id` de E6 tiene el formato `{user_id}:{trabajo_id}:presentaciones`.
 
 ### 3.7 Grafo de tarea genérico
 
@@ -282,7 +288,7 @@ Los guardrails (barreras de control) viven en código:
 
 ### 3.9 Interacción del stack en esta capa
 
-LangGraph 1.2.21 aporta el grafo explícito, los checkpoints en PostgreSQL, `interrupt()` y `Send`. `PostgresSaver` y `PostgresStore` conservan el estado de trabajo y las preferencias; Redis gestiona la cola y el límite global de concurrencia. La validación de skills usa Pydantic, JSON Schema y YAML; `metadata.json` conserva versión, autor, aprobador, fecha, hash y salidas. Las plantillas de branding y los ensambladores aplican formato de forma determinista. El sandbox ejecuta conversiones y código generado sin red. `policy.check` y `herramienta_segura` conectan identidad, autorización y bitácora con cada llamada.
+LangGraph 1.2.21 aporta el grafo explícito, `interrupt()` y `Send`. `PostgresSaver` y `PostgresStore` conservan estado y preferencias cuando la configuración de Postgres está disponible; E6 cae a `InMemorySaver` en local. Redis gestiona la cola y el límite global de concurrencia. La validación de skills usa Pydantic, JSON Schema y YAML; `metadata.json` conserva versión, autor, aprobador, fecha, hash y salidas. Las plantillas de branding y los ensambladores aplican formato de forma determinista. El sandbox ejecuta conversiones y código generado sin red. `policy.check` y `herramienta_segura` conectan identidad, autorización y bitácora con cada llamada.
 
 ### 3.10 Diagrama Mermaid — Nivel 3A: topología multiagente
 
@@ -340,7 +346,7 @@ sequenceDiagram
 
     API->>G: invoke(entrada, config[configurable])
     G->>G: validar skill y comparar línea base
-    Note over G,API: checkpoint PostgresSaver con thread_id user_id:session_id:agente
+    Note over G,API: PostgresSaver opcional con AGENT_DB_URL; E6 usa thread_id user_id / trabajo_id / presentaciones
     alt skill nueva o modificada
         G->>H: interrupt_skill(diff, versión, deck de ejemplo)
         H-->>G: Command(resume=decisión)
@@ -402,18 +408,18 @@ La ejecución inicia en la API o en un evento de corte, pasa por un worker y ter
 | Detección de desviaciones: comparación | `src/basecards/soporte/pipeline_e3.py`; `src/basecards/soporte/reglas/k_reglas.py` | `comparar_curva_esperada`, `validar_corte_e1_e3`, `evaluar_k01` | Predicciones y valores observados disponibles. |
 | Detección de desviaciones: enriquecimiento | `src/basecards/soporte/consolidar.py`; `src/basecards/soporte/enriquecer.py`; `src/basecards/soporte/prioridad.py`; `src/basecards/soporte/confianza.py`; `src/basecards/soporte/diagnostico_determinista.py` | `consolidar_hallazgos`, `enriquecer_hallazgos`, `calcular_prioridad`, `calcular_confianza`, `diagnosticar_determinista` | Hallazgos de ingesta y comparación consolidados. |
 | Tickets: política de acciones | `src/basecards/soporte/politica.py`; `src/basecards/plataforma/policy.py`; `config/politica.yaml` | `aplicar_politica`, `check` | Hallazgo con prioridad y confianza. |
-| Tickets: bandeja y conector | `src/basecards/tickets/ (pendiente / archivo)` | `crear`, `comentar`, `actualizar_campos`, `consultar`, `buscar` | La política autoriza una acción reversible. |
+| Tickets: bandeja y conector | `src/basecards/soporte/tickets.py`; `dashboard/paginas/tickets.py` | `BandejaTickets`, `ticket_actualizar_campos`, `registrar_feedback`, `corte_dictaminar` | Hallazgo K-01 y acción manual en la página E4; SQLite local en la implementación local, conectores externos pendientes. |
 | Copiloto: ruta HTTP | `src/basecards/api/rutas_copiloto.py` | `preguntar`, `invocar_copiloto` | `POST /copiloto/preguntar`. |
-| Copiloto: grafo | `src/basecards/agentes/copiloto/grafo.py (pendiente / archivo)` | `triage`, `analisis`, `reporte`, `cierre` | Pregunta clasificada. |
+| Copiloto: grafo | `src/basecards/copiloto/grafo.py` | `triage`, `analisis`, `reporte`, `cierre` | Pregunta clasificada. |
 | Generación de archivos: skills | `src/basecards/herramientas/skills.py`; `skills/aprobadas/seguimiento-cosechas/` | `skill_validar`, `skills_listar`, `skills_leer`, `skill_hash_contenido` | Paquete curado y skill seleccionada. |
 | Generación de archivos: métricas | `src/basecards/herramientas/metricas.py` | `metricas_calcular`, `compilar_metrica`, `compilar_expresion` | Skill validada. |
-| Generación de archivos: gráficas | `src/basecards/herramientas/graficas.py (pendiente / archivo)` | `graficas_generar` | Métricas y `charts.yaml`. |
+| Generación de archivos: gráficas | `src/basecards/herramientas/graficas.py` | `graficas_generar` | Métricas y `charts.yaml`. |
 | Generación de archivos: narrativa | `src/basecards/presentaciones/nodos/redactar.py`; `src/basecards/presentaciones/marcadores.py` | `redactar_seccion`, `parsear`, `render`, `contiene_cifras_literales` | Objetivo de sección y resumen de métricas. |
 | Generación de archivos: ensamblaje y conversión | `src/basecards/herramientas/pptx_ensamblar.py`; `src/basecards/herramientas/docx_ensamblar.py`; `src/basecards/herramientas/xlsx_ensamblar.py`; `src/basecards/herramientas/conversion.py` | `pptx_ensamblar`, `docx_ensamblar`, `xlsx_ensamblar`, `documento_convertir`, `documento_miniaturas` | Narrativa, métricas y visuales listas; aprobación o miniaturas. |
 | Generación de archivos: verificación | `src/basecards/herramientas/verificacion.py` | `documento_verificar_cifras` | Archivo ensamblado. |
 | Generación de archivos: grafo | `src/basecards/agentes/presentaciones/grafo.py`; `src/basecards/presentaciones/estado.py` | `construir_grafo`, `validar_skill`, `interrupt_skill`, `calcular_metricas`, `generar_grafica`, `preparar_secciones`, `redactar_seccion`, `ensamblar_pptx`, `verificar_cifras`, `interrupt_publicacion`, `publicar`, `convertir_pdf` | Trabajo de presentación. |
 | Revisión y publicación: aprobaciones | `src/basecards/api/rutas_aprobaciones.py`; `src/basecards/agentes/presentaciones/grafo.py` | `resolver_aprobacion`, `interrupt_skill`, `interrupt_publicacion` | Skill nueva, archivo verificado o decisión humana. |
-| Auditoría y observabilidad | `src/basecards/seguridad/auditoria.py (pendiente / archivo)`; `src/basecards/plataforma/policy.py`; `src/basecards/api/rutas_salud.py`; `infra/mlflow/ (pendiente / archivo)` | `registrar_evento`, `verificar_cadena`, `exportar_siem`, `suscribir_bitacora`, `salud`, `registrar_traza` | Aprobación, publicación, evento de política, sonda de salud o ejecución de agente. |
+| Auditoría y observabilidad | `src/basecards/plataforma/auditoria.py`; `src/basecards/plataforma/policy.py`; `src/basecards/api/rutas_salud.py` | `registrar`, `verificar_cadena`, `exportar_jsonl`, `salud` | Decisión, evento de política o sonda; E6 replica desde `BitacoraJSONL`; SIEM/MLflow operativo quedan fuera de la implementación local. |
 
 ### 4.3 Diagrama Mermaid — Nivel 4: secuencia de ejecución en tiempo de ejecución
 

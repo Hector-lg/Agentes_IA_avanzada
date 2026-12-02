@@ -55,6 +55,18 @@ def test_contiene_cifras_literales_ignora_marcadores_y_contexto() -> None:
     assert contiene_cifras_literales(texto) is False
 
 
+@pytest.mark.parametrize(
+    "texto", ["En MOB 6, 12, 24 y 32 se mantiene.", "Cuentas con más de 30 días de atraso."]
+)
+def test_listas_de_mob_y_dias_de_atraso_son_rotulos(texto: str) -> None:
+    assert contiene_cifras_literales(texto) is False
+
+
+def test_una_cifra_despues_de_mob_sigue_siendo_cifra() -> None:
+    assert contiene_cifras_literales("En MOB 6, 12.5% de mora.") is True
+    assert contiene_cifras_literales("En MOB 6 y 40% de mora.") is True
+
+
 def test_contiene_cifras_literales_rechaza_cifra_de_negocio() -> None:
     assert contiene_cifras_literales("La tasa observada es 2.34%.") is True
     assert contiene_cifras_literales("El saldo asciende a $1,200.") is True

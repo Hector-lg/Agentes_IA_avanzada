@@ -20,6 +20,7 @@ from langchain_core.tools import FILTERED_ARGS, BaseTool
 from langchain_core.tools.base import create_schema_from_function
 from pydantic import PrivateAttr
 
+from basecards.plataforma.auditoria import marcar_herramienta, registrar_llamada, soltar_herramienta
 from basecards.plataforma.contexto import contexto_desde_config
 from basecards.plataforma.policy import PROHIBIDAS, check
 
@@ -51,6 +52,15 @@ ESCRITURA_SOPORTE: tuple[str, ...] = (
     "notificar",
     "corte_dictaminar",
 )
+#: Lecturas HTTP. No entran en ``HERRAMIENTAS_COPILOTO``: el modelo no las llama.
+LECTURA_HTTP: tuple[str, ...] = (
+    "copiloto_sesiones_leer",
+    "copiloto_preferencias_olvidar",
+    "aprobaciones_leer",
+    "auditoria_leer",
+    "auditoria_verificar",
+    "auditoria_exportar",
+)
 _COPILOTO: tuple[str, ...] = (
     *_LECTURA_CUBO,
     "modelo_curva_esperada",
@@ -60,6 +70,7 @@ _COPILOTO: tuple[str, ...] = (
     "incidentes_buscar_similares",
     "draft_risk_memo",
     "recommend_action",
+    *LECTURA_HTTP,
 )
 _PRESENTACIONES_LECTURA: tuple[str, ...] = (
     "skills_listar",
@@ -121,11 +132,22 @@ class HerramientaSegura(BaseTool):
     def _run(self, *args: Any, **kwargs: Any) -> str:
         config = ensure_config()
         contexto = contexto_desde_config(config)
-        decision = check(contexto, self.name, dict(kwargs))
-        if not decision.permitida:
-            return decision.mensaje
-        resultado = self._funcion(*args, **kwargs)
-        return acotar_salida(resultado, self.max_caracteres)
+        token = marcar_herramienta()
+        try:
+            decision = check(contexto, self.name, dict(kwargs))
+            if not decision.permitida:
+                registrar_llamada(contexto, self.name, kwargs, decision.mensaje, decision)
+                return decision.mensaje
+            try:
+                resultado = self._funcion(*args, **kwargs)
+            except Exception as exc:
+                registrar_llamada(contexto, self.name, kwargs, str(exc), decision)
+                raise
+            texto = acotar_salida(resultado, self.max_caracteres)
+            registrar_llamada(contexto, self.name, kwargs, resultado, decision)
+            return texto
+        finally:
+            soltar_herramienta(token)
 
 
 def herramienta_segura(
@@ -138,6 +160,7 @@ def herramienta_segura(
 
     Si ``check`` niega, la herramienta devuelve el mensaje. Si la función lanza,
     la excepción sigue su camino: el loop ReAct ya la convierte en aviso.
+    En los tres casos queda una fila en la bitácora.
     """
 
     def decorar(fn: Callable[..., Any]) -> HerramientaSegura:
@@ -227,6 +250,7 @@ def acotar_salida(resultado: Any, max_caracteres: int = MAX_SALIDA_HERRAMIENTA) 
 
 __all__ = [
     "ESCRITURA_SOPORTE",
+    "LECTURA_HTTP",
     "MAX_SALIDA_HERRAMIENTA",
     "Efecto",
     "HerramientaSegura",

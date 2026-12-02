@@ -43,6 +43,7 @@ Las tres abren en `http://localhost:8501`. Los tableros del MPDC siguen corriend
 | `DIR_PREDICCIONES` | Salidas de E2 (`{corte}/predicciones.parquet` y el evento) | `data/predicciones` |
 | `MPDC_DIR_MODELOS` | Bundles del MPDC y `champion.json` | `artefactos/modelos/mpdc` |
 | `PORTAL_API_URL` | API de la plataforma | `http://localhost:8000` |
+| `BANDEJA_TICKETS` | SQLite de la bandeja E4 (Agente de Soporte) | `data/tickets/bandeja.sqlite3` |
 
 ## Login y roles
 
@@ -64,6 +65,9 @@ Cada usuario ve solo las páginas de sus roles (tabla RBAC del Manual §3.4, en
 |---|---|---|---|
 | Inicio e Ingesta | sí | sí | — |
 | Tableros del MPDC | sí | — | — |
+| Tickets (E4) | sí | — | — |
+| Chat y copiloto (E5) | sí | — | — |
+| Documentos (E6) | sí | — | — |
 
 Un usuario sin ningún rol de la plataforma (por ejemplo, una cuenta de servicio) ve "Sin acceso".
 
@@ -90,7 +94,10 @@ La barra lateral lleva el logo de Banamex y, debajo, un menú con una entrada po
 | E1 | Ingesta | Archivo, esquema y huellas del corte, y los hallazgos de la validación | `basecards.portal.resumen` |
 | E2 | Curvas de vintage | Curva observada contra la esperada y cohortes fuera de la banda | `basecards.modelo.consultas` |
 | E2 | Riesgo × rentabilidad | Mapa de estrategias, ranking y calidad del modelo | `basecards.modelo.consultas` |
-| E4–E7 | Tickets, Chat y copiloto, Documentos, Auditoría | Pronto | — |
+| E4 | Tickets | Hallazgos K-01, bandeja local, feedback útil/no útil y dictamen | `basecards.portal.soporte_vista` |
+| E5 | Chat y copiloto | Pregunta, avance de la corrida, evidencia y memo | API `/copiloto` (`basecards.portal.copiloto`) |
+| E6 | Documentos | Generar una presentación con una skill, verificación, miniaturas, descarga y aprobación | API `/presentaciones` (`basecards.presentaciones.servicio`) |
+| E7 | Auditoría | Pronto | — |
 
 **Inicio.** Sigue el diseño del equipo, de arriba abajo:
 
@@ -99,8 +106,8 @@ La barra lateral lleva el logo de Banamex y, debajo, un menú con una entrada po
 - **Indicadores.** Son cuatro: filas ingeridas, reglas con hallazgos (de las 29 de E1, sin contar
   N-01), cohortes fuera del intervalo (K-01) y predicciones del MPDC.
 - **Pipeline de este corte.** Cada etapa dice quién la hace (código, ML, LLM o persona), su estado
-  y cuánto tardó. E3 queda completa al correr K-01; lo grave pasa a E7, revisión humana. E4 sigue
-  pendiente hasta que el Agente de Soporte publique sus tickets.
+  y cuánto tardó. E3 queda completa al correr K-01; lo grave pasa a E7, revisión humana. E4 pasa a
+  completo cuando hay tickets en la bandeja (página **Tickets**).
 - **Requiere tu atención.** Lista las etapas por correr, con su comando, y los hallazgos graves de
   E1 y K-01, del más grave al menos.
 - **Actividad reciente.** Lo que publicó cada etapa (ingesta, validación, champion y scoring), con
@@ -110,6 +117,58 @@ La barra lateral lleva el logo de Banamex y, debajo, un menú con una entrada po
 
 Con el corte real, K-01 tarda ~0.2 s y da 24 hallazgos (1 crítica, 2 alta y 21 media). Si el
 nombre del CSV dice "sintetica", el inicio lo marca con el chip **Datos sintéticos**.
+
+**Documentos (E6).** El analista elige una skill aprobada, el corte, la cohorte y el rango de MOB,
+y da clic en **Generar**. El agente de presentaciones corre en segundo plano: calcula las métricas
+con el DSL de la skill (DuckDB), arma las gráficas, redacta con marcadores, ensambla el `.pptx` o
+el reporte Word y verifica cada cifra. Solo con 0 discrepancias llega a **Espera tu aprobación**:
+ahí se ven el reporte de verificación, las miniaturas (si hay sandbox) y el botón para descargar
+el borrador. **Aprobar** publica el archivo (y el PDF, si hay sandbox); **Pedir ajustes** y
+**Rechazar** lo dejan como borrador. Solo quien generó el archivo decide su publicación. Las skills
+nuevas las aprueba `lider_riesgo` (S-09), en la misma página.
+
+La página tiene dos pestañas, **Generar documento** y **Pedir una skill nueva**, y debajo
+**Tus trabajos**: el último trabajo se ve en un recuadro propio y sus miniaturas solo se abren
+cuando hay que decidir si se publica.
+
+- Con login, la página llama a `/presentaciones` de la API con el token. En modo local
+  (`PORTAL_SIN_LOGIN=1`) corre el mismo servicio dentro del portal.
+- **Redacción.** Siempre la hace el LLM de la plataforma (`OLLAMA_BASE_URL`); la página no ofrece
+  otra opción. Para revisar el flujo sin Ollama (solo desarrollo) se arranca con
+  `PORTAL_REDACCION_PRUEBA=1`, que pone un texto fijo sin cifras; esos trabajos llevan el chip
+  **Texto de prueba**.
+- Los archivos quedan en `artefactos/presentaciones/{user_id}/{trabajo}/`
+  (`BASECARDS_ARTEFACTOS_DIR`), con el borrador, las gráficas, lo publicado y `trabajo.json`.
+  No se versionan.
+- **Presentación o reporte Word.** Cada skill declara su formato en `salidas`. Las de reporte
+  (por ejemplo `reporte-cosechas`) aparecen en el selector como "reporte Word" y generan un
+  `.docx` con portada (con el logo y quién presenta), resumen, una sección por gráfica o tabla
+  (cada gráfica con la tabla de sus datos, para verificar cada cifra), conclusiones y siguientes
+  pasos. El botón de descarga dice `.pptx` o `.docx`.
+- **Pedir una skill nueva.** La pestaña pide la skill base, un nombre, el formato y para qué se
+  necesita. Se crea un borrador en `skills/borradores/{user_id}/` y entra al flujo de siempre:
+  pruebas de la skill, documento de ejemplo, aprobación del `lider_riesgo` (que no puede ser quien
+  la pidió) y, si la aprueba, la skill queda en `aprobadas/` con su etiqueta
+  `skill/<nombre>@1.0.0` y se genera tu documento para publicarlo.
+- **Miniaturas y PDF.** Salen del sandbox sin red (`soffice` y `pdftoppm`). Se construye una vez con
+  `docker build -t bc/sandbox:0.1.0 infra/sandbox` y se activa con `BASECARDS_SANDBOX=docker`.
+  Sin sandbox, la página lo avisa y el archivo se descarga igual.
+- Las pausas viven en el checkpointer del proceso: si se reinicia la API (o el portal en modo
+  local), un trabajo pendiente ya no se puede aprobar y hay que generarlo otra vez.
+
+**Chat y copiloto (E5).** El analista escribe una pregunta. La página llama a
+`POST /copiloto/preguntar`, que responde 202, y consulta `GET /copiloto/sesiones/{thread_id}`
+cada dos segundos mientras la corrida sigue. Al terminar muestra riesgo, rentabilidad, confianza
+y acción solo si hay evidencia con `llamada_id`. Si la evidencia viene vacía, dice «sin evidencia»
+y no pinta cifras. Un caso que pide revisión humana muestra el identificador de la aprobación y
+el texto para abrirlo en E7; esa página todavía no existe. El memo se pinta escapado. Exportar
+el memo queda deshabilitado («Pronto (E6)»).
+
+- Con login, la página usa el token del usuario. No manda `user_id`, roles ni área.
+- En modo local (`PORTAL_SIN_LOGIN=1`) no llama al modelo: responde con un texto de prueba y el
+  chip **Respuesta de prueba**.
+- Si el modelo no está verificado, la API responde 503 y la página avisa que no está disponible.
+- «Olvidar mis preferencias» llama a `DELETE /copiloto/preferencias`.
 
 ## Diseño
 
@@ -134,10 +193,22 @@ tema no cubre (tarjetas, chips, insignias y el menú). Todo texto que llega de l
 `html.escape`. Para cambiar un color se tocan los dos archivos; `tests/portal/test_tema.py` revisa
 que coincidan.
 
+### Probar Tickets (E4)
+
+Con predicciones publicadas (`data/predicciones/{corte}/predicciones.parquet`):
+
+```powershell
+$env:PORTAL_SIN_LOGIN = "1"
+.\.venv\Scripts\python.exe -m basecards.portal
+```
+
+Abre http://localhost:8501 → **`E4` Tickets** → **Generar / actualizar tickets** → feedback en
+**Mis tickets**. Sin Keycloak usa el rol `analista`.
+
 ## Lo que sigue
 
 Cada punto es un PR chico desde main y ocupa su lugar en la barra lateral:
 
-1. **E4 Tickets.** La bandeja "Mis tickets" del Agente de Soporte, con feedback útil / no útil.
-2. **E5 Chat y copiloto.** El chat con el Copiloto y la bandeja de aprobaciones.
-3. **E6 Documentos y E7 Auditoría.** Las presentaciones generadas, para descargarlas, y la bitácora.
+1. ~~**E4 Tickets.**~~
+2. ~~**E5 Chat y copiloto.**~~
+3. **E7 Auditoría.** La bitácora de decisiones y publicaciones.

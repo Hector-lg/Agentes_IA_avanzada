@@ -64,7 +64,15 @@ def _enlaces(at: AppTest) -> list[str]:
     return [e.proto.label for e in at.get("page_link")]
 
 
-NAV_TABLEROS = ["`E0` Inicio", "`E1` Ingesta", "Curvas de vintage", "Riesgo × rentabilidad"]
+NAV_TABLEROS = [
+    "`E0` Inicio",
+    "`E1` Ingesta",
+    "Curvas de vintage",
+    "Riesgo × rentabilidad",
+    "`E4` Tickets",
+    "`E5` Chat y copiloto",
+    "`E6` Documentos",
+]
 GRUPO_E2 = "<code>E2</code><b>Modelo MPDC</b></div>"
 
 
@@ -103,20 +111,22 @@ def test_inicio_con_el_diseno_del_equipo(portal):
         assert pieza in html
     assert "Datos sintéticos" not in html
     assert "**Postgres**" in [m.value for m in at.markdown]
-    assert _enlaces(at) == ["Ver hallazgos E1", "Curvas fuera de banda", *NAV_TABLEROS]
+    assert _enlaces(at) == ["Ver hallazgos E1", "Abrir tickets", *NAV_TABLEROS]
     assert not at.info
 
 
 def test_menu_por_etapa_con_grupo_y_paginas_que_faltan(portal):
     portal.user = claims("analista")
     at = portal.run()
-    html = _html(at)
-    assert "<b>IA · Base Cards</b>" in html
-    assert f'<div class="bc-grupo">{GRUPO_E2}' in html  # cerrado: estamos en el inicio
-    for etapa, titulo in (("E4", "Tickets"), ("E5", "Chat y copiloto"), ("E7", "Auditoría")):
-        assert f"<code>{etapa}</code>{titulo}<small>pronto</small>" in html
+    sidebar = " ".join(h.proto.body for h in at.sidebar.get("html"))
+    assert "<b>Agentes</b>" in sidebar
+    assert f'<div class="bc-grupo">{GRUPO_E2}' in sidebar  # cerrado: estamos en el inicio
+    assert "<code>E7</code>Auditoría<small>pronto</small>" in sidebar
+    assert "<code>E5</code>Chat y copiloto<small>pronto</small>" not in sidebar
+    assert "<code>E4</code>Tickets<small>pronto</small>" not in sidebar
     at.switch_page("paginas/mpdc_vintage.py").run()
-    assert f'<div class="bc-grupo bc-abierta">{GRUPO_E2}' in _html(at)
+    sidebar = " ".join(h.proto.body for h in at.sidebar.get("html"))
+    assert f'<div class="bc-grupo bc-abierta">{GRUPO_E2}' in sidebar
 
 
 def test_usuario_en_la_barra_y_token_a_la_api(portal):
@@ -158,6 +168,8 @@ def test_analista_navega_por_las_etapas(portal):
         ("paginas/ingesta.py", "Ingesta y validación"),
         ("paginas/mpdc_vintage.py", "Curvas de vintage del MPDC"),
         ("paginas/mpdc_rentabilidad.py", "Riesgo × rentabilidad y calidad del MPDC"),
+        ("paginas/tickets.py", "Tickets"),
+        ("paginas/documentos.py", "Documentos"),
     ):
         at.switch_page(pagina).run()
         assert not at.exception

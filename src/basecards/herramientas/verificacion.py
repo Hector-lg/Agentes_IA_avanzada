@@ -96,8 +96,14 @@ class ResultadoVerificacion:
 
 # Rótulos con dígitos que describen estructura, no cifras calculadas.
 _PATRONES_ESTRUCTURALES = (
-    re.compile(r"\bMOB\s*\d+\b", re.IGNORECASE),
-    re.compile(r"\b20\d{2}(?:0[1-9]|1[0-2])\b"),
+    re.compile(r"\bMOB\s*\d+(?:\s*(?:,|y|a|e|-|–)\s*(?:MOB\s*)?\d+(?![\d.,]?\d|\s*%))*", re.IGNORECASE),
+    re.compile(r"\b(?:30|60|90)\s+d[ií]as\b", re.IGNORECASE),
+    re.compile(r"\b20\d{2}-?(?:0[1-9]|1[0-2])\b"),
+    re.compile(
+        r"\b(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|"
+        r"noviembre|diciembre)(?:-|\s+(?:de\s+)?)20\d{2}\b",
+        re.IGNORECASE,
+    ),
     re.compile(r"\bOver\s?(?:30|60|90)\b", re.IGNORECASE),
     re.compile(r"\b(?:30|60|90)\+(?!\d)"),
     re.compile(r"\bq(?:05|50|95)\b"),
@@ -299,11 +305,12 @@ def _extraer_cifras_texto_plano(
 
 def _sin_etiquetas(texto: str, etiquetas: tuple[str, ...]) -> str:
     """Quita nombres fijos y rótulos estructurales antes de extraer cifras."""
+    # Primero los rótulos: una columna "MOB" no debe dejar suelto el 12 de "MOB 12".
+    for patron in _PATRONES_ESTRUCTURALES:
+        texto = patron.sub(" ", texto)
     for etiqueta in sorted(etiquetas, key=len, reverse=True):
         if any(caracter.isalpha() for caracter in etiqueta):
             texto = texto.replace(etiqueta, " ")
-    for patron in _PATRONES_ESTRUCTURALES:
-        texto = patron.sub(" ", texto)
     return texto
 
 
@@ -453,10 +460,18 @@ def _extraer_cifras_pptx_completo(
     return resultados
 
 
+def _limpiar_docx(texto: str, etiquetas: tuple[str, ...]) -> str:
+    return _sin_etiquetas(texto, etiquetas) if etiquetas else texto
+
+
 def _extraer_cifras_docx(
     ruta: Path,
+    etiquetas: tuple[str, ...] = (),
 ) -> list[tuple[str, float | int, str, str]]:
     """Extrae cifras de un archivo .docx (párrafos y tablas).
+
+    Con ``etiquetas`` (el reporte de una skill), quita nombres de catálogo y rótulos como en
+    el ``.pptx``. Sin ellas, el comportamiento es el de siempre.
 
     Returns:
         Lista de tuplas (ubicacion, valor, origen, texto_original).
@@ -475,7 +490,7 @@ def _extraer_cifras_docx(
 
     # Párrafos
     for num_parrafo, parrafo in enumerate(doc.paragraphs, start=1):
-        texto = parrafo.text
+        texto = _limpiar_docx(parrafo.text, etiquetas)
         if texto:
             for texto_num, valor in _extraer_numeros_texto(texto):
                 ubicacion = f"párrafo {num_parrafo}"
@@ -485,7 +500,7 @@ def _extraer_cifras_docx(
     for num_tabla, tabla in enumerate(doc.tables, start=1):
         for num_fila, fila in enumerate(tabla.rows, start=1):
             for num_celda, celda in enumerate(fila.cells, start=1):
-                texto = celda.text
+                texto = _limpiar_docx(celda.text, etiquetas)
                 if texto:
                     for texto_num, valor in _extraer_numeros_texto(texto):
                         ubicacion = f"tabla {num_tabla}, fila {num_fila}, columna {num_celda}"
@@ -495,7 +510,7 @@ def _extraer_cifras_docx(
     for seccion in doc.sections:
         if seccion.header:
             for parrafo in seccion.header.paragraphs:
-                texto = parrafo.text
+                texto = _limpiar_docx(parrafo.text, etiquetas)
                 if texto:
                     for texto_num, valor in _extraer_numeros_texto(texto):
                         ubicacion = "encabezado"
@@ -505,7 +520,7 @@ def _extraer_cifras_docx(
     for seccion in doc.sections:
         if seccion.footer:
             for parrafo in seccion.footer.paragraphs:
-                texto = parrafo.text
+                texto = _limpiar_docx(parrafo.text, etiquetas)
                 if texto:
                     for texto_num, valor in _extraer_numeros_texto(texto):
                         ubicacion = "pie de página"
@@ -644,7 +659,7 @@ def documento_verificar_cifras(
     if sufijo == ".pptx":
         cifras = _extraer_cifras_pptx_completo(ruta, tuple(etiquetas))
     elif sufijo == ".docx":
-        cifras = _extraer_cifras_docx(ruta)
+        cifras = _extraer_cifras_docx(ruta, tuple(etiquetas))
     elif sufijo == ".xlsx":
         cifras = _extraer_cifras_xlsx_completo(ruta)
     elif sufijo == ".pdf":

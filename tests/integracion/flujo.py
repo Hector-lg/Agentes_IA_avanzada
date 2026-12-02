@@ -36,7 +36,7 @@ def generar_deck(
             contenido[seccion.clave] = {"titulo": seccion.titulo}
         elif seccion.tipo == "resumen":
             contenido[seccion.clave] = {"vinetas": [f"El indicador clave cerró en {marcador}."]}
-        elif seccion.tipo == "cierre":
+        elif seccion.tipo in {"cierre", "texto"}:
             contenido[seccion.clave] = {"vinetas": ["Revisar las cohortes con peor desempeño."]}
         else:
             resultado = graficas_generar(

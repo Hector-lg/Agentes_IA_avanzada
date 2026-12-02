@@ -2,8 +2,9 @@
 
 ``check`` mira rol, lista del agente, tabla de decisión, confianza y límites.
 Un rechazo es un ``Decision`` con el motivo: no es una excepción. Cada
-veredicto queda en un rastro en memoria; ``suscribir_bitacora`` es el gancho
-que la bitácora del issue 12 usará para persistirlo.
+veredicto queda en un rastro en memoria. ``suscribir_bitacora`` sigue siendo
+el gancho de oyentes. La bitácora append-only recibe el veredicto desde
+``_anotar``, salvo cuando ``herramienta_segura`` ya va a registrar la llamada.
 
 La tabla de tickets vive en código. ``registrar_regla`` deja que Integrante 2
 la extienda: si la regla devuelve ``None``, sigue la tabla de este módulo.
@@ -98,6 +99,23 @@ _SQL_PROHIBIDO = (
 _IDENTIDAD = frozenset({"user_id", "roles", "area"})
 _ROLES_OPERATIVOS = frozenset({"analista", "dueno_datos", "lider_riesgo"})
 _ROLES_HUMANOS = _ROLES_OPERATIVOS | {"admin", "auditor"}
+#: Decidir una pausa no es una herramienta del modelo. ``check`` la resuelve
+#: antes del catálogo del agente (issue 13).
+HERRAMIENTA_APROBACION = "resolver_aprobacion"
+
+#: Lecturas de la API. El catálogo las marca como lectura; aquí el rol se acota
+#: más: un analista no lee la bitácora y un auditor no lista el chat.
+_ROLES_LECTURA_HTTP: dict[str, frozenset[str]] = {
+    "copiloto_sesiones_leer": frozenset({"analista", "dueno_datos", "lider_riesgo", "admin"}),
+    "copiloto_preferencias_olvidar": frozenset(
+        {"analista", "dueno_datos", "lider_riesgo", "admin"}
+    ),
+    "aprobaciones_leer": frozenset({"analista", "lider_riesgo", "auditor", "admin"}),
+    "auditoria_leer": frozenset({"auditor", "admin"}),
+    "auditoria_verificar": frozenset({"auditor", "admin"}),
+    "auditoria_exportar": frozenset({"auditor"}),
+}
+ROLES_APROBACION = frozenset({"analista", "lider_riesgo"})
 _DESTINOS_NOTIFICAR = frozenset({"dueno_datos", "lider_riesgo"})
 
 ReglaDecision = Callable[[RunContext, str, dict[str, Any]], "Decision | None"]
@@ -192,6 +210,8 @@ def _evaluar(
             f"No ejecuté {herramienta}: falta el RunContext de la ejecución. "
             "La identidad la pone la API en el contexto, no los argumentos.",
         )
+    if herramienta == HERRAMIENTA_APROBACION:
+        return _decidir_aprobacion(contexto, argumentos)
     if herramienta in PROHIBIDAS:
         return _negar(
             "prohibida",
@@ -223,6 +243,30 @@ def _evaluar(
         return gancho
     if herramienta in HERRAMIENTAS_TABLA:
         return _tabla(herramienta, argumentos)
+    roles_http = _ROLES_LECTURA_HTTP.get(herramienta)
+    if roles_http is not None and not (set(contexto.roles) & roles_http):
+        detalle = ", ".join(contexto.roles) or "sin rol"
+        return _negar(
+            "rol_insuficiente",
+            f"No ejecuté {herramienta}: el rol ({detalle}) no puede usarla.",
+        )
+    return _permitir()
+
+
+def _decidir_aprobacion(contexto: RunContext, argumentos: dict[str, Any]) -> Decision:
+    """Solo el rol que pide la fila puede reanudar. No mira el catálogo del agente."""
+    rol = argumentos.get("rol_requerido")
+    if not isinstance(rol, str) or rol not in ROLES_APROBACION:
+        return _negar(
+            "rol_insuficiente",
+            "No reanudé la aprobación: el rol requerido no es analista ni lider_riesgo.",
+        )
+    if rol not in contexto.roles:
+        detalle = ", ".join(contexto.roles) or "sin rol"
+        return _negar(
+            "rol_insuficiente",
+            f"No reanudé la aprobación: hace falta el rol {rol} y quien decide tiene {detalle}.",
+        )
     return _permitir()
 
 
@@ -471,6 +515,9 @@ def _anotar(
         oyentes = list(_oyentes)
     for oyente in oyentes:
         oyente(evento)
+    from basecards.plataforma.auditoria import anotar_decision
+
+    anotar_decision(evento, argumentos)
 
 
 def _resumir(argumentos: dict[str, Any]) -> dict[str, Any]:
@@ -486,7 +533,9 @@ def _resumir(argumentos: dict[str, Any]) -> dict[str, Any]:
 __all__ = [
     "ACCIONES_CONFIANZA_BAJA",
     "HERRAMIENTAS_TABLA",
+    "HERRAMIENTA_APROBACION",
     "PROHIBIDAS",
+    "ROLES_APROBACION",
     "TABLA_DECISION",
     "Decision",
     "EventoPolitica",

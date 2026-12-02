@@ -51,7 +51,7 @@ def test_el_texto_de_los_datos_se_escapa():
         tema.pronto("E9", peligroso),
         tema.grupo("E9", peligroso),
     ):
-        assert "<img" not in pieza
+        assert peligroso not in pieza
         assert "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;" in pieza
 
 

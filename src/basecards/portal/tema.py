@@ -210,9 +210,10 @@ def chips(pares: Iterable[tuple[str, str]]) -> str:
     return '<div class="bc-chips">' + "".join(chip(e, t) for e, t in pares) + "</div>"
 
 
-def marca(titulo: str = "IA · Base Cards", subtitulo: str = "Data Science · Tarjetas") -> str:
-    """Nombre del portal, debajo del logo de Banamex."""
-    return f'<div class="bc-marca"><b>{texto(titulo)}</b><small>{texto(subtitulo)}</small></div>'
+def marca(titulo: str = "Agentes", subtitulo: str = "") -> str:
+    """Nombre del portal, debajo del logo de Banamex (`st.logo`)."""
+    pie = f"<small>{texto(subtitulo)}</small>" if subtitulo else ""
+    return f'<div class="bc-marca"><b>{texto(titulo)}</b>{pie}</div>'
 
 
 def grupo(etapa: str, titulo: str, abierta: bool = False) -> str:

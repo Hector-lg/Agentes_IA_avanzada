@@ -86,3 +86,9 @@ def entorno(dirs, monkeypatch) -> dict[str, Path]:
     monkeypatch.setenv("DIR_PREDICCIONES", str(dirs["dir_predicciones"]))
     monkeypatch.setenv("MPDC_DIR_MODELOS", str(dirs["dir_modelos"]))
     return dirs
+
+
+@pytest.fixture(autouse=True)
+def bandeja_aislada(tmp_path, monkeypatch):
+    """Cada prueba con su bandeja de E4, no la de `data/tickets` del repo (que el portal lee)."""
+    monkeypatch.setenv("BANDEJA_TICKETS", str(tmp_path / "bandeja.sqlite3"))

@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+import re
+import sqlite3
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +72,8 @@ class Resumen:
     k01: list[dict[str, Any]]
     reglas_total: int
     rutas: dict[str, Path]
+    tickets: list[Any] = field(default_factory=list)  # bandeja de E4 (`Ticket`)
+    dictamen_e4: dict[str, Any] | None = None  # `corte_dictaminar` de la política de E4
 
     @property
     def dictamen(self) -> str | None:
@@ -85,6 +89,16 @@ class Resumen:
         return sorted(
             {h.get("regla_id", "?") for h in self.hallazgos_e1 if h.get("severidad") != "info"}
         )
+
+    @property
+    def dictamen_final(self) -> str | None:
+        """'apto' o 'no apto': el de E4 si la política ya dictaminó; si no, el de E1."""
+        crudo = (self.dictamen_e4 or {}).get("dictamen") or self.dictamen
+        return None if crudo is None else str(crudo).replace("_", " ")
+
+    @property
+    def tickets_abiertos(self) -> list[Any]:
+        return [t for t in self.tickets if t.estado != "cerrado"]
 
     @property
     def graves(self) -> int:
@@ -160,6 +174,7 @@ def resumen(
         k01=k01,
         reglas_total=reglas_e1(),
         rutas=rutas,
+        **dict(zip(("tickets", "dictamen_e4"), leer_bandeja(corte), strict=True)),
     )
 
 
@@ -175,14 +190,24 @@ def _estado_paso(etapa: estado.Etapa) -> str:
     return {estado.OK: COMPLETO, estado.ALERTA: REVISAR}.get(etapa.estado, PENDIENTE)
 
 
-def _tickets_corte(corte: int) -> int:
-    """Tickets ya publicados en la bandeja local del Agente de Soporte (E4)."""
-    try:
-        from basecards.portal import soporte_vista
+def leer_bandeja(corte: int) -> tuple[list[Any], dict[str, Any] | None]:
+    """Tickets del corte y dictamen de la política en la bandeja del Agente de Soporte (E4).
 
-        return len(soporte_vista.bandeja().listar(corte=corte))
-    except OSError:
-        return 0
+    Solo lee: si la bandeja todavía no existe, no la crea (en Docker `data/` es de solo lectura).
+    """
+    from basecards.portal import soporte_vista
+
+    if not soporte_vista.ruta_bandeja().exists():
+        return [], None
+    try:
+        caja = soporte_vista.bandeja()
+        try:
+            dictamen = caja.obtener_dictamen(corte)
+            return caja.listar(corte=corte), (dictamen.to_dict() if dictamen else None)
+        finally:
+            caja.cerrar()
+    except (OSError, sqlite3.Error):
+        return [], None
 
 
 def pipeline(r: Resumen, aprobaciones: int = 0) -> list[Paso]:
@@ -201,7 +226,7 @@ def pipeline(r: Resumen, aprobaciones: int = 0) -> list[Paso]:
         else "",
         f"{r.graves} hallazgos críticos o altos por revisar" if r.graves else "",
     ]
-    n_tickets = _tickets_corte(r.corte)
+    n_tickets = len(r.tickets)
     return [
         Paso(
             "E1",
@@ -249,6 +274,11 @@ def pipeline(r: Resumen, aprobaciones: int = 0) -> list[Paso]:
     ]
 
 
+def _redondear(texto: str) -> str:
+    """'[0.13983146360913093, 0.385]' → '[0.140, 0.385]' en los títulos de los tickets."""
+    return re.sub(r"\d+\.\d{4,}", lambda m: f"{float(m.group()):.3f}", texto)
+
+
 def _monto(valor: float) -> str:
     return f"${valor / 1e6:,.1f} M" if valor >= 1e6 else f"${valor:,.0f}"
 
@@ -260,6 +290,17 @@ def avisos(r: Resumen, limite: int = 6, extra: list[Aviso] | None = None) -> lis
         Aviso("pendiente", f"{e.clave} · {e.resumen}", e.siguiente) for e in r.etapas if e.siguiente
     ]
     lista.extend(extra or [])
+    for t in r.tickets_abiertos:  # con tickets, E4 ya convirtió los K-01 graves en tickets
+        if t.prioridad in GRAVES:
+            estado_ticket = "En revisión manual" if t.estado == "en_revision" else "Abierto"
+            confianza = f" · diagnóstico con confianza {t.confianza:.2f}" if t.confianza else ""
+            lista.append(
+                Aviso(
+                    t.prioridad,
+                    f"{t.ticket_id} · {_redondear(t.titulo)}",
+                    estado_ticket + confianza,
+                )
+            )
     for h in r.hallazgos_e1:
         if h.get("severidad") in GRAVES:
             detalle = f"{int(h.get('filas_afectadas', 0)):,} filas ({h.get('pct_filas', 0):.1f}%)"
@@ -267,7 +308,7 @@ def avisos(r: Resumen, limite: int = 6, extra: list[Aviso] | None = None) -> lis
                 detalle += f" · {_monto(float(h['monto_involucrado']))} involucrados"
             titulo = f"{h.get('regla_id', '?')} · {h.get('descripcion', '')}"
             lista.append(Aviso(h["severidad"], titulo, detalle))
-    for h in r.k01:
+    for h in [] if r.tickets else r.k01:
         if h["severidad"] in GRAVES:
             indicador = estado.NOMBRE_INDICADOR.get(h["indicador"], h["indicador"])
             c = h["cohorte"]
@@ -300,6 +341,10 @@ def actividad(r: Resumen) -> list[Evento]:
     if r.champion and r.champion.get("fecha"):
         que = f"MPDC v{r.champion['version']} quedó como champion"
         eventos.append(Evento(r.champion["fecha"], que, bundle.sha256(r.rutas["champion"])))
+    d = r.dictamen_e4
+    if d and d.get("actualizado_en"):
+        que = f"El Agente de Soporte dictaminó el corte: {r.dictamen_final} ({d.get('motivo')})"
+        eventos.append(Evento(d["actualizado_en"], que))
     ev = r.evento
     if ev:
         archivo = (ev.get("archivos") or {}).get("predicciones.parquet") or {}

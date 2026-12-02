@@ -49,6 +49,7 @@ def test_el_texto_de_los_datos_se_escapa():
         tema.kpi(peligroso, peligroso, peligroso, sufijo=peligroso),
         tema.marca(peligroso, peligroso),
         tema.pronto("E9", peligroso),
+        tema.grupo("E9", peligroso),
     ):
         assert peligroso not in pieza
         assert "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;" in pieza
@@ -62,3 +63,27 @@ def test_piezas():
     assert '<div class="bc-valor">7 <small>de 29</small></div>' in kpi
     assert tema.kpis([kpi, kpi]).count('class="bc-card bc-kpi"') == 2
     assert "<code>E4</code>Tickets<small>pronto</small>" in tema.pronto("E4", "Tickets")
+    assert tema.grupo("E2", "Modelo MPDC") == (
+        '<div class="bc-grupo"><code>E2</code><b>Modelo MPDC</b></div>'
+    )
+    assert tema.grupo("E2", "Modelo MPDC", abierta=True).startswith(
+        '<div class="bc-grupo bc-abierta">'
+    )
+
+
+def test_logos_de_banamex_con_fondo_transparente():
+    from PIL import Image
+
+    recursos = ROOT / "dashboard" / "recursos"
+    for nombre in ("banamex_logo.png", "banamex_logo_blanco.png", "banamex_simbolo.png"):
+        imagen = Image.open(recursos / nombre)
+        assert imagen.mode == "RGBA" and imagen.height == 96
+        assert imagen.getpixel((0, 0))[3] == 0  # la esquina es transparente
+
+
+def test_la_barra_lateral_conserva_su_scroll():
+    """El subpanel del menú sale de la barra anclado y fijo, sin quitarle el scroll a la barra
+    (con `overflow: visible` ya no se podía bajar a los filtros de los tableros)."""
+    assert "overflow: visible" not in tema.CSS
+    assert "position: fixed; position-anchor: --bc-grupo" in tema.CSS
+    assert "@supports not (anchor-name: --bc-grupo)" in tema.CSS  # sin anclas: debajo

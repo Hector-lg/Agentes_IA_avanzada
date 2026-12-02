@@ -8,10 +8,8 @@ Todo texto que llega de los datos pasa por `html.escape`.
 
 from __future__ import annotations
 
-import base64
 from collections.abc import Iterable
 from html import escape
-from pathlib import Path
 
 import streamlit as st
 
@@ -21,7 +19,7 @@ AGUA = "#008294"  # enlaces
 TEXTO = "#292C33"
 SUAVE = "#5B6B70"
 BORDE = "#DAE9EE"
-LOGO_RUTA = Path(__file__).resolve().parents[3] / "config" / "branding" / "assets" / "banamex.svg"
+AGUA_CLARO = "#EDF6F7"  # resalte del menú y subpaneles
 
 # Tonos de chips e insignias: (fondo, texto), con contraste AA sobre fondo blanco.
 TONOS = {
@@ -48,26 +46,79 @@ CSS = f"""
 h1, h2, h3 {{ color: {TINTA}; letter-spacing: -0.01em; }}
 [data-testid="stMainBlockContainer"] h1 {{ font-size: 2rem; font-weight: 600; color: {TINTA} !important; }}
 
-/* Barra lateral: marca, navegación por etapa y usuario */
-.bc-marca {{ display: flex; gap: 10px; align-items: center; margin: 4px 0 18px; }}
-.bc-logo-wrap {{ background: #fff; border-radius: 8px; padding: 6px 8px; width: 176px; }}
-.bc-logo-wrap img {{ display: block; width: 100%; height: auto; }}
-.bc-marca b {{ display: block; font-size: 1.02rem; color: #fff; }}
+/* Barra lateral: logo de Banamex, menú en un panel blanco (como banamex.com) y usuario */
+[data-testid="stSidebarHeader"] {{ padding-top: 1.5rem; }}
+.bc-marca {{ margin: -6px 6px 14px; }}
+.bc-marca b {{ display: block; color: #fff; font-size: 1rem; }}
 .bc-marca small {{ color: #A9C7CF; font-size: 0.8rem; }}
-[data-testid="stSidebar"] [data-testid="stPageLink"] a {{
-  border-radius: 10px; padding: 8px 10px; color: #E8F3F5;
+.st-key-bc-menu {{
+  background: #fff; border-radius: 24px; padding: 12px 10px; gap: 2px;
+  box-shadow: 0 10px 30px rgba(0, 20, 28, 0.25);
 }}
-[data-testid="stSidebar"] [data-testid="stPageLink"] a:hover {{ background: #0B4757; }}
-[data-testid="stSidebar"] [data-testid="stPageLink"] p {{ font-size: 0.95rem; }}
-[data-testid="stSidebar"] [data-testid="stPageLink"] code, .bc-pronto code {{
-  background: #0B4757; color: #fff; border-radius: 6px; padding: 2px 6px; margin-right: 8px;
+.st-key-bc-menu [data-testid="stPageLink"] a, .bc-grupo, .bc-pronto {{
+  display: flex; align-items: center; gap: 4px; min-height: 42px; margin: 0;
+  border-radius: 14px; padding: 6px 12px; box-sizing: border-box;
+}}
+.st-key-bc-menu [data-testid="stElementContainer"] {{ margin: 0 !important; }}
+.st-key-bc-menu [data-testid="stPageLink"] p, .bc-grupo b {{
+  color: {TINTA} !important; font-weight: 700; font-size: 0.94rem;
+}}
+.st-key-bc-menu [data-testid="stPageLink"] a:hover, [class*="st-key-bc-grupo-"]:hover .bc-grupo,
+.bc-grupo.bc-abierta, [class*="st-key-bc-nav-activa"] [data-testid="stPageLink"] a {{
+  background: {AGUA_CLARO} !important;
+}}
+.st-key-bc-menu [data-testid="stPageLink"] a::after, .bc-grupo::after {{
+  content: ""; flex: none; width: 7px; height: 7px; margin-left: auto;
+  border-top: 2px solid {TINTA}; border-right: 2px solid {TINTA}; transform: rotate(45deg);
+}}
+[class*="st-key-bc-nav-activa"] [data-testid="stPageLink"] a::after {{ opacity: 0; }}
+.st-key-bc-menu code, .bc-grupo code, .bc-pronto code {{
+  background: {TINTA}; color: #fff; border-radius: 6px; padding: 2px 6px; margin-right: 8px;
   font-family: inherit; font-size: 0.72rem; font-weight: 700;
 }}
-.st-key-bc-nav-activa [data-testid="stPageLink"] a {{ background: #fff !important; }}
-.st-key-bc-nav-activa [data-testid="stPageLink"] p {{ color: {TINTA} !important; font-weight: 600; }}
-.st-key-bc-nav-activa [data-testid="stPageLink"] code {{ background: {ROJO} !important; }}
-.bc-pronto {{ display: flex; align-items: center; padding: 8px 10px; color: #7FA3AD; font-size: 0.95rem; }}
-.bc-pronto small {{ margin-left: auto; font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase; }}
+[class*="st-key-bc-nav-activa"] code, .bc-grupo.bc-abierta code {{ background: {ROJO} !important; }}
+[class*="st-key-bc-nav-alerta"] [data-testid="stPageLink"] p::after {{
+  content: ""; display: inline-block; width: 10px; height: 10px; margin-left: 10px;
+  border-radius: 50%; background: {ROJO}; vertical-align: middle;
+}}
+.bc-pronto {{ color: #8AA3AA; font-weight: 600; font-size: 0.94rem; }}
+.bc-pronto code {{ background: #C3D3D8; }}
+.bc-pronto small {{
+  margin-left: auto; border-radius: 999px; padding: 2px 8px; background: #EDF2F3; color: {SUAVE};
+  font-size: 0.66rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+}}
+/* Subpanel de una etapa con varias páginas: se abre al pasar el mouse o con el teclado.
+   Es fijo y anclado a su encabezado (CSS anchor positioning) para salir por fuera de la barra
+   sin quitarle el scroll. Sin soporte de anclas, o en el celular, va debajo de la opción. */
+[class*="st-key-bc-grupo-"] {{ gap: 0; anchor-scope: --bc-grupo; }}
+.bc-grupo {{ anchor-name: --bc-grupo; }}
+[class*="st-key-bc-sub-"] {{
+  display: none; position: fixed; position-anchor: --bc-grupo; width: 250px;
+  top: calc(anchor(top) - 12px); left: calc(anchor(right) + 20px);
+  z-index: 1000000; gap: 2px; padding: 12px 10px; border-radius: 22px; background: {AGUA_CLARO};
+  box-shadow: 0 10px 30px rgba(0, 20, 28, 0.25);
+}}
+[class*="st-key-bc-sub-"]::before {{
+  content: ""; position: absolute; top: 0; bottom: 0; left: -26px; width: 26px;
+}}
+[class*="st-key-bc-grupo-"]:hover [class*="st-key-bc-sub-"],
+[class*="st-key-bc-grupo-"]:focus-within [class*="st-key-bc-sub-"] {{ display: flex; }}
+[class*="st-key-bc-sub-"] [data-testid="stPageLink"] a::after {{ display: none; }}
+[class*="st-key-bc-sub-"] [data-testid="stPageLink"] a:hover,
+[class*="st-key-bc-sub-"] [class*="st-key-bc-nav-activa"] [data-testid="stPageLink"] a {{
+  background: #fff !important;
+}}
+@supports not (anchor-name: --bc-grupo) {{
+  [class*="st-key-bc-sub-"] {{
+    display: flex; position: static; width: auto; margin: 2px 0 4px 18px; box-shadow: none;
+  }}
+}}
+@media (max-width: 767px) {{
+  [class*="st-key-bc-sub-"] {{
+    display: flex; position: static; width: auto; margin: 2px 0 4px 18px; box-shadow: none;
+  }}
+}}
+.st-key-bc-usuario {{ margin-top: 18px; padding: 0 6px; }}
 
 /* Tarjetas */
 .bc-card, .st-key-bc-card-dictamen, .st-key-bc-card-servicios {{
@@ -164,22 +215,16 @@ def chips(pares: Iterable[tuple[str, str]]) -> str:
     return '<div class="bc-chips">' + "".join(chip(e, t) for e, t in pares) + "</div>"
 
 
-def _logo_data_uri() -> str:
-    """Devuelve el SVG empaquetado para que el sidebar funcione sin ruta pública."""
-    try:
-        contenido = base64.b64encode(LOGO_RUTA.read_bytes()).decode("ascii")
-    except OSError:
-        return ""
-    return f"data:image/svg+xml;base64,{contenido}"
-
-
 def marca(titulo: str = "Agentes", subtitulo: str = "") -> str:
-    logo = _logo_data_uri()
-    imagen = f'<div class="bc-logo-wrap"><img src="{logo}" alt="Banamex"></div>' if logo else ""
-    return (
-        f'<div class="bc-marca">{imagen}<span><b>{texto(titulo)}</b>'
-        f"<small>{texto(subtitulo)}</small></span></div>"
-    )
+    """Nombre del portal, debajo del logo de Banamex (`st.logo`)."""
+    pie = f"<small>{texto(subtitulo)}</small>" if subtitulo else ""
+    return f'<div class="bc-marca"><b>{texto(titulo)}</b>{pie}</div>'
+
+
+def grupo(etapa: str, titulo: str, abierta: bool = False) -> str:
+    """Encabezado de una etapa con varias páginas; `abierta` si una de ellas está abierta."""
+    clase = "bc-grupo bc-abierta" if abierta else "bc-grupo"
+    return f'<div class="{clase}"><code>{texto(etapa)}</code><b>{texto(titulo)}</b></div>'
 
 
 def pronto(etapa: str, titulo: str) -> str:

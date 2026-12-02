@@ -1,15 +1,15 @@
 {
   "name": "rentabilidad",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "autor": "Hector",
   "aprobador": "pendiente",
-  "fecha_aprobacion": "2026-11-30",
+  "fecha_aprobacion": "2026-12-01",
   "diccionario": "base_cards@2026-11",
   "hash_template": "sha256:9570c79dd1c30ef74b499bb03e7dbf8719dad051f7e9a1588f724c7e912abded",
-  "hash_contenido": "sha256:173cb5904500b0d0e225246380e1391e4d5e4c9b6992e22dd38451e9cbed2def",
+  "hash_contenido": "sha256:9e97714306eeeb78b92c648fb09bd7adfd9a9bb331094d310bed1d2086c3f672",
   "salidas": [
     "pptx",
     "pdf"
   ],
-  "cambios": "Versión inicial"
+  "cambios": "Agrega la sección Conclusiones y consideraciones antes de Siguientes pasos"
 }

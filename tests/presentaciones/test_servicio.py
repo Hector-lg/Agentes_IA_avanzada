@@ -65,6 +65,7 @@ def _dependencias_falsas(_modo: str) -> PresentacionesDependencies:
         metricas_calcular=lambda *a, **k: {"{{m.tasa_ncl.202401.MOB12|pct2}}": 0.02},
         graficas_generar=graficas,
         pptx_ensamblar=ensamblar,
+        reporte_docx_ensamblar=ensamblar,
         documento_verificar_cifras=verificar,
         documento_convertir=lambda *a, **k: None,
         publicar=publicar,
@@ -281,3 +282,94 @@ def test_el_trabajo_guarda_la_etapa_para_la_barra_de_progreso(servicio) -> None:
 
     assert trabajo.paso == "Preparando la revisión"
     assert 0.5 < trabajo.avance < 1
+
+
+def test_skill_de_reporte_word_genera_un_docx(servicio) -> None:
+    trabajo = servicio.iniciar(
+        ANA,
+        skill="reporte-cosechas",
+        cohorte="202401",
+        corte="202609",
+        mob_min=0,
+        mob_max=6,
+        redaccion="plantilla",
+    )
+    detalle = servicio.obtener(ANA, trabajo.id)
+
+    assert detalle.ruta_pptx.endswith("_borrador.docx")
+    assert servicio.archivo(ANA, trabajo.id, "documento").suffix == ".docx"
+
+
+@pytest.mark.skipif(not CUBO.is_file(), reason="no hay cubo local del corte 202609")
+def test_reporte_word_real_llega_a_la_aprobacion_sin_discrepancias(tmp_path) -> None:
+    servicio = ServicioPresentaciones(raiz=tmp_path, ejecutor=EjecutorInmediato())
+    trabajo = servicio.iniciar(
+        ANA,
+        skill="reporte-cosechas",
+        cohorte="202401",
+        corte="202609",
+        mob_min=0,
+        mob_max=6,
+        redaccion="plantilla",
+    )
+    detalle = servicio.obtener(ANA, trabajo.id)
+
+    assert detalle.estado == "aprobacion_publicacion", detalle.error
+    assert detalle.verificacion["discrepancias"] == 0
+    assert servicio.archivo(ANA, trabajo.id, "pptx").suffix == ".docx"
+
+
+def test_pedir_skill_nueva_pasa_por_el_lider_y_luego_por_el_analista(tmp_path) -> None:
+    from tests.presentaciones.test_proponer_skill import Herramientas
+
+    catalogo = tmp_path / "skills"
+    shutil.copytree(
+        RAIZ_REPO / "skills" / "aprobadas" / "seguimiento-cosechas",
+        catalogo / "aprobadas" / "seguimiento-cosechas",
+    )
+    herramientas = Herramientas(tmp_path / "h", novedades=False)
+    servicio = ServicioPresentaciones(
+        raiz=tmp_path / "artefactos",
+        raiz_skills_dir=catalogo,
+        fabrica_dependencias=lambda _modo: herramientas.dependencias(),
+        ejecutor=EjecutorInmediato(),
+    )
+
+    trabajo = servicio.solicitar_skill(
+        ANA,
+        base="seguimiento-cosechas",
+        nombre="Reporte-Trimestral",
+        motivo="Lo pide el comité trimestral",
+        formato="docx",
+        cohorte="202401",
+        corte="202609",
+        mob_min=0,
+        mob_max=6,
+        redaccion="plantilla",
+    )
+    pausa = servicio.obtener(LIDER, trabajo.id)
+
+    assert pausa.skill == "reporte-trimestral"
+    assert pausa.estado == "aprobacion_skill"
+    assert pausa.pendiente["diff"]["base"] == "seguimiento-cosechas"
+    assert pausa.pendiente["motivo"] == "Lo pide el comité trimestral"
+    assert pausa.ruta_pptx.endswith(".docx")
+    assert (catalogo / "borradores" / "ana" / "reporte-trimestral-1.0.0").is_dir()
+    assert not (catalogo / "aprobadas" / "reporte-trimestral").exists()
+
+    servicio.decidir(LIDER, trabajo.id, decision="aprobar")
+    assert servicio.obtener(ANA, trabajo.id).estado == "aprobacion_publicacion"
+
+
+def test_pedir_skill_valida_rol_base_y_nombre(servicio) -> None:
+    with pytest.raises(ServicioError) as rol:
+        servicio.solicitar_skill(LIDER, base="seguimiento-cosechas", nombre="x-y", motivo="m")
+    assert rol.value.estado_http == 403
+    with pytest.raises(ServicioError) as base:
+        servicio.solicitar_skill(ANA, base="no-existe", nombre="x-y", motivo="m")
+    assert base.value.estado_http == 404
+    with pytest.raises(ServicioError) as tomada:
+        servicio.solicitar_skill(
+            ANA, base="seguimiento-cosechas", nombre="rentabilidad", motivo="m"
+        )
+    assert tomada.value.estado_http == 409

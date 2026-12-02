@@ -43,7 +43,7 @@ def test_deck_sin_discrepancias(nombre: str, cubo: Path, tmp_path: Path) -> None
     salida = tmp_path / f"{nombre}.pptx"
     resultado = generar_deck(nombre, cubo, salida)
     assert resultado.ok, [str(d) for d in resultado.detalle]
-    assert len(Presentation(str(salida)).slides) == (7 if nombre.startswith("seg") else 6)
+    assert len(Presentation(str(salida)).slides) == 8  # ambas cierran con Conclusiones y Siguientes pasos
 
 
 def test_una_cifra_alterada_se_detecta(cubo: Path, tmp_path: Path) -> None:

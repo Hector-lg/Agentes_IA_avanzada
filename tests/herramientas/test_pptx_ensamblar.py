@@ -31,6 +31,7 @@ LAYOUTS = [
     "Titulo_y_Grafica",
     "Titulo_y_Grafica",
     "Tabla",
+    "Cierre",  # Conclusiones y consideraciones
     "Cierre",
 ]
 
@@ -162,12 +163,12 @@ def test_sustituir_marcadores_falla_si_falta_el_valor() -> None:
     assert "{{m.tasa_over30.202401.MOB12|pct2}}" in exc.value.mensaje
 
 
-def test_genera_siete_diapositivas_en_orden(tmp_path: Path) -> None:
+def test_genera_ocho_diapositivas_en_orden(tmp_path: Path) -> None:
     salida = _ensamblar(tmp_path)
     assert salida.is_file()
 
     prs = Presentation(str(salida))
-    assert len(prs.slides) == 7
+    assert len(prs.slides) == 8
     assert [slide.slide_layout.name for slide in prs.slides] == LAYOUTS
 
 

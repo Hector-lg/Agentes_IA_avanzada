@@ -23,7 +23,9 @@ salidas: [pptx, pdf]
 3. Margen por estrategia — gráfica `margen_estrategia`.
 4. Riesgo×rentabilidad — tabla `riesgo_rentabilidad`.
 5. Ranking de segmentos — tabla `ranking_segmentos`.
-6. Drivers — qué explica el margen (ingreso, pérdida neta, gasto) y qué acción sigue.
+6. Drivers — qué explica el margen (ingreso, pérdida neta, gasto).
+7. Conclusiones y consideraciones — 3 mensajes: qué concluye el corte con sus cifras clave, qué supuestos o limitaciones hay que considerar (por ejemplo, que los datos son sintéticos o que hay cosechas con pocos meses) y qué conviene vigilar en el siguiente corte.
+8. Siguientes pasos — acciones concretas, sin cifras nuevas.
 
 ## Reglas de redacción
 - **Action titles obligatorios:** cada título de una diapositiva de contenido es una oración completa que resume el hallazgo.

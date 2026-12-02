@@ -151,6 +151,14 @@ def _ejecutar(
     return resultado
 
 
+#: Parte principal del paquete ZIP de cada formato que LibreOffice convierte a PDF.
+PARTES_OFFICE = {
+    ".pptx": "ppt/presentation.xml",
+    ".docx": "word/document.xml",
+    ".xlsx": "xl/workbook.xml",
+}
+
+
 def _validar_pptx(ruta_pptx: Path | str) -> Path:
     ruta = Path(ruta_pptx).expanduser()
     if not ruta.exists():
@@ -165,10 +173,11 @@ def _validar_pptx(ruta_pptx: Path | str) -> Path:
             f"{ruta} no es un archivo",
             str(ruta),
         )
-    if ruta.suffix.lower() != ".pptx":
+    sufijo = ruta.suffix.lower()
+    if sufijo not in PARTES_OFFICE:
         raise ConversionError(
             E_CON_ARCHIVO_CORRUPTO,
-            f"se esperaba un .pptx: {ruta}",
+            f"se esperaba un .pptx, .docx o .xlsx: {ruta}",
             str(ruta),
         )
     try:
@@ -183,7 +192,7 @@ def _validar_pptx(ruta_pptx: Path | str) -> Path:
     if cabecera != b"PK\x03\x04":
         raise ConversionError(
             E_CON_ARCHIVO_CORRUPTO,
-            f"{ruta} no es un .pptx válido (falta la firma ZIP)",
+            f"{ruta} no es un {sufijo} válido (falta la firma ZIP)",
             str(ruta),
         )
     try:
@@ -195,12 +204,12 @@ def _validar_pptx(ruta_pptx: Path | str) -> Path:
             f"{ruta} está corrupto: {exc}",
             str(ruta),
         ) from exc
-    requeridos = {"[Content_Types].xml", "ppt/presentation.xml"}
+    requeridos = {"[Content_Types].xml", PARTES_OFFICE[sufijo]}
     if not requeridos <= nombres:
         faltantes = sorted(requeridos - nombres)
         raise ConversionError(
             E_CON_ARCHIVO_CORRUPTO,
-            f"{ruta} no parece una presentación .pptx (faltan {faltantes})",
+            f"{ruta} no parece un archivo {sufijo} válido (faltan {faltantes})",
             str(ruta),
         )
     return ruta.resolve()

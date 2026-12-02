@@ -1067,6 +1067,24 @@ def _validar_integridad(
 # ---------------------------------------------------------------------------
 
 
+#: Formatos que el agente de presentaciones sabe ensamblar como archivo principal.
+FORMATOS_DOCUMENTO = ("pptx", "docx")
+
+
+def skill_formato_principal(ruta: Path | str) -> str:
+    """``pptx`` o ``docx``: el primer formato de ``salidas`` que el agente sabe ensamblar.
+
+    Una skill sin ninguno de los dos (o ilegible) se trata como presentación, el caso de
+    siempre.
+    """
+    try:
+        datos, _ = _partir_skill_md(_leer_texto(Path(ruta) / "SKILL.md"))
+        salidas = FrenteSkill.model_validate(datos).salidas
+    except (SkillError, ValidationError):
+        return "pptx"
+    return next((s for s in salidas if s in FORMATOS_DOCUMENTO), "pptx")
+
+
 def skill_validar(ruta: Path, *, raiz: Path | None = None) -> ResultadoValidacion:
     """Valida una skill completa y devuelve errores y advertencias."""
     ruta = Path(ruta).expanduser().resolve()
@@ -1640,6 +1658,133 @@ def skill_proponer_borrador(
         motivo=motivo,
         validacion=validacion.model_dump(mode="json"),
         diff=skill_diff(aprobada, destino),
+    )
+
+
+HERRAMIENTA_POR_FORMATO = {"pptx": "pptx_ensamblar", "docx": "docx_ensamblar"}
+VERSION_SKILL_NUEVA = "1.0.0"
+
+
+def _reescribir_frente(ruta: Path, cambios: dict[str, Any]) -> None:
+    """Actualiza el encabezado YAML de ``SKILL.md`` y conserva el cuerpo tal cual."""
+    datos, cuerpo = _partir_skill_md(_leer_texto(ruta / "SKILL.md"))
+    datos.update(cambios)
+    encabezado = yaml.safe_dump(datos, allow_unicode=True, sort_keys=False, width=100)
+    (ruta / "SKILL.md").write_text(
+        f"---\n{encabezado}---\n{cuerpo.lstrip(chr(10))}", encoding="utf-8"
+    )
+
+
+def _titulo_de(nombre: str) -> str:
+    return nombre.replace("-", " ").capitalize()
+
+
+def skill_derivar(
+    base: str,
+    nombre: str,
+    user_id: str,
+    *,
+    motivo: str,
+    formato: Literal["pptx", "docx"] | None = None,
+    raiz: Path | None = None,
+    hoy: date | None = None,
+) -> BorradorSkill:
+    """Pide una skill nueva: copia la aprobada ``base`` como ``nombre`` en un borrador.
+
+    El borrador queda en ``borradores/{user_id}/<nombre>-1.0.0/`` con su propio nombre, el
+    formato pedido (presentación o reporte Word), el motivo en ``SKILL.md`` y
+    ``aprobador = "pendiente"``. Hereda métricas, gráficas, esquema y pruebas de la base, así
+    que pasa por las mismas validaciones y por la aprobación del ``lider_riesgo`` (S-09).
+    Nunca escribe en ``aprobadas/``.
+    """
+    raiz_base = raiz_skills(raiz)
+    _validar_nombre(base)
+    _validar_nombre(nombre)
+    _validar_usuario(user_id)
+    if not motivo or not motivo.strip():
+        raise SkillError("E-SKL-070", "falta el motivo de la skill nueva")
+    aprobada = (raiz_base / "aprobadas" / base).resolve()
+    if not aprobada.is_dir() or not _dentro_de(aprobada, raiz_base / "aprobadas"):
+        raise SkillError("E-SKL-001", f"skill aprobada '{base}' no encontrada")
+    if (raiz_base / "aprobadas" / nombre).exists():
+        raise SkillError("E-SKL-077", f"ya existe una skill aprobada llamada '{nombre}'")
+    if formato is not None and formato not in HERRAMIENTA_POR_FORMATO:
+        raise SkillError("E-SKL-005", f"formato no soportado '{formato}'")
+
+    carpeta_usuario = raiz_base / "borradores" / user_id
+    destino = carpeta_usuario / f"{nombre}-{VERSION_SKILL_NUEVA}"
+    if destino.exists():
+        raise SkillError(
+            "E-SKL-071", f"ya existe el borrador {destino.name}; apruébalo o descártalo"
+        )
+    carpeta_usuario.mkdir(parents=True, exist_ok=True)
+    temporal = carpeta_usuario / f".{nombre}-{uuid.uuid4().hex[:8]}"
+    shutil.copytree(aprobada, temporal, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    try:
+        datos, _ = _partir_skill_md(_leer_texto(temporal / "SKILL.md"))
+        frente = FrenteSkill.model_validate(datos)
+        formato_base = skill_formato_principal(aprobada)
+        destino_formato = formato or formato_base
+        salidas = [destino_formato, *(s for s in frente.salidas if s not in FORMATOS_DOCUMENTO)]
+        herramientas = [
+            HERRAMIENTA_POR_FORMATO[destino_formato] if h in HERRAMIENTA_POR_FORMATO.values() else h
+            for h in frente.allowed_tools
+        ]
+        _reescribir_frente(
+            temporal,
+            {
+                "name": nombre,
+                "allowed-tools": " ".join(dict.fromkeys(herramientas)),
+                "salidas": salidas,
+            },
+        )
+        cuerpo = _leer_texto(temporal / "SKILL.md")
+        lineas = cuerpo.split("\n")
+        for indice, linea in enumerate(lineas):
+            if linea.startswith("# "):
+                lineas[indice] = f"# {_titulo_de(nombre)}"
+                break
+        (temporal / "SKILL.md").write_text("\n".join(lineas), encoding="utf-8")
+        metricas = temporal / "metrics.yaml"
+        if metricas.is_file():
+            texto = _leer_texto(metricas)
+            metricas.write_text(
+                re.sub(r"(?m)^skill:\s*\S+\s*$", f"skill: {nombre}", texto), encoding="utf-8"
+            )
+        if destino_formato != "pptx":
+            (temporal / "template.pptx").unlink(missing_ok=True)
+        _anotar_skill_md(temporal, VERSION_SKILL_NUEVA, motivo, [], {})
+        metadata = json.loads(_leer_texto(temporal / "metadata.json"))
+        metadata.update({"name": nombre, "salidas": salidas})
+        (temporal / "metadata.json").write_text(
+            json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        _actualizar_metadata(
+            temporal,
+            version=VERSION_SKILL_NUEVA,
+            autor=user_id,
+            aprobador="pendiente",
+            cambios=motivo.strip(),
+            fecha=hoy or date.today(),
+        )
+        temporal.rename(destino)
+    except BaseException:
+        shutil.rmtree(temporal, ignore_errors=True)
+        raise
+
+    validacion = skill_validar(destino, raiz=raiz_base)
+    diff = skill_diff(aprobada, destino)
+    diff.update({"version_actual": None, "cambio": "nueva", "base": base})
+    return BorradorSkill(
+        nombre=nombre,
+        version=VERSION_SKILL_NUEVA,
+        version_base=_cargar_metadata(aprobada).version,
+        cambio="menor",
+        ruta=str(destino),
+        base=str(aprobada),
+        motivo=motivo,
+        validacion=validacion.model_dump(mode="json"),
+        diff=diff,
     )
 
 

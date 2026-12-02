@@ -74,6 +74,7 @@ CLAVES_POR_TIPO: dict[str, frozenset[str]] = {
     "resumen": frozenset({"titulo", "vinetas", "columnas"}),
     "recurso": frozenset({"titulo", "nota", "vinetas"}),
     "cierre": frozenset({"titulo", "vinetas"}),
+    "texto": frozenset({"titulo", "vinetas"}),
 }
 
 DatosGrafica = Path | str | Mapping[str, Any]
@@ -179,13 +180,11 @@ def leer_secciones_skill(skill_ruta: Path) -> list[SeccionSkill]:
             tipo, clave = "resumen", "resumen_ejecutivo"
         elif indice == len(crudas) - 1:
             tipo, clave = "cierre", _clave_de_titulo(titulo)
+        elif recurso is None:
+            # Sección intermedia sin gráfica ni tabla (p. ej. "Conclusiones y
+            # consideraciones"): título y viñetas, con marcadores permitidos.
+            tipo, clave = "texto", _clave_de_titulo(titulo)
         else:
-            if recurso is None:
-                raise PptxError(
-                    "E-PPT-010",
-                    f"la sección {titulo!r} no declara su gráfica o tabla",
-                    "SKILL.md",
-                )
             tipo, clave = "recurso", recurso
         secciones.append(SeccionSkill(clave, tipo, titulo, recurso, cruda))
     if len({seccion.clave for seccion in secciones}) != len(secciones):
@@ -1260,7 +1259,7 @@ def pptx_ensamblar(
             _crear_portada(prs, branding, texto, seccion.titulo, corte, titulo_skill)
         elif seccion.tipo == "resumen":
             _crear_resumen(prs, branding, texto, seccion.titulo)
-        elif seccion.tipo == "cierre":
+        elif seccion.tipo in {"cierre", "texto"}:
             _crear_cierre(prs, branding, texto, seccion.titulo, seccion.clave)
         else:
             definicion = definiciones.get(seccion.clave)

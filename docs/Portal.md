@@ -125,6 +125,15 @@ aprueba lider_riesgo (S-09), en la misma página.
   **Texto de prueba**.
 - Los archivos quedan en rtefactos/presentaciones/{user_id}/{trabajo}/ (BASECARDS_ARTEFACTOS_DIR),
   con el borrador, las gráficas, lo publicado y 	rabajo.json. No se versionan.
+- **Presentación o reporte Word.** Cada skill declara su formato en `salidas`. Las de reporte
+  (por ejemplo `reporte-cosechas`) aparecen en el selector como "reporte Word" y generan un `.docx`
+  con portada, resumen, una sección por gráfica o tabla (cada gráfica con la tabla de sus datos,
+  para verificar cada cifra) y siguientes pasos. El botón de descarga dice `.pptx` o `.docx`.
+- **Pedir una skill nueva.** El apartado cerrado "Pedir una skill nueva" pide la skill base, un
+  nombre, el formato y para qué se necesita. Se crea un borrador en `skills/borradores/{user_id}/`
+  y entra al flujo de siempre: pruebas de la skill, documento de ejemplo, aprobación del
+  `lider_riesgo` (que no puede ser quien la pidió) y, si la aprueba, la skill queda en
+  `aprobadas/` con su etiqueta `skill/<nombre>@1.0.0` y se genera tu documento para publicarlo.
 - **Miniaturas y PDF.** Salen del sandbox sin red (`soffice` y `pdftoppm`). Se construye una vez con
   `docker build -t bc/sandbox:0.1.0 infra/sandbox` y se activa con `BASECARDS_SANDBOX=docker`.
   Sin sandbox, la página lo dice y el `.pptx` se descarga igual.

@@ -460,10 +460,18 @@ def _extraer_cifras_pptx_completo(
     return resultados
 
 
+def _limpiar_docx(texto: str, etiquetas: tuple[str, ...]) -> str:
+    return _sin_etiquetas(texto, etiquetas) if etiquetas else texto
+
+
 def _extraer_cifras_docx(
     ruta: Path,
+    etiquetas: tuple[str, ...] = (),
 ) -> list[tuple[str, float | int, str, str]]:
     """Extrae cifras de un archivo .docx (párrafos y tablas).
+
+    Con ``etiquetas`` (el reporte de una skill), quita nombres de catálogo y rótulos como en
+    el ``.pptx``. Sin ellas, el comportamiento es el de siempre.
 
     Returns:
         Lista de tuplas (ubicacion, valor, origen, texto_original).
@@ -482,7 +490,7 @@ def _extraer_cifras_docx(
 
     # Párrafos
     for num_parrafo, parrafo in enumerate(doc.paragraphs, start=1):
-        texto = parrafo.text
+        texto = _limpiar_docx(parrafo.text, etiquetas)
         if texto:
             for texto_num, valor in _extraer_numeros_texto(texto):
                 ubicacion = f"párrafo {num_parrafo}"
@@ -492,7 +500,7 @@ def _extraer_cifras_docx(
     for num_tabla, tabla in enumerate(doc.tables, start=1):
         for num_fila, fila in enumerate(tabla.rows, start=1):
             for num_celda, celda in enumerate(fila.cells, start=1):
-                texto = celda.text
+                texto = _limpiar_docx(celda.text, etiquetas)
                 if texto:
                     for texto_num, valor in _extraer_numeros_texto(texto):
                         ubicacion = f"tabla {num_tabla}, fila {num_fila}, columna {num_celda}"
@@ -502,7 +510,7 @@ def _extraer_cifras_docx(
     for seccion in doc.sections:
         if seccion.header:
             for parrafo in seccion.header.paragraphs:
-                texto = parrafo.text
+                texto = _limpiar_docx(parrafo.text, etiquetas)
                 if texto:
                     for texto_num, valor in _extraer_numeros_texto(texto):
                         ubicacion = "encabezado"
@@ -512,7 +520,7 @@ def _extraer_cifras_docx(
     for seccion in doc.sections:
         if seccion.footer:
             for parrafo in seccion.footer.paragraphs:
-                texto = parrafo.text
+                texto = _limpiar_docx(parrafo.text, etiquetas)
                 if texto:
                     for texto_num, valor in _extraer_numeros_texto(texto):
                         ubicacion = "pie de página"
@@ -651,7 +659,7 @@ def documento_verificar_cifras(
     if sufijo == ".pptx":
         cifras = _extraer_cifras_pptx_completo(ruta, tuple(etiquetas))
     elif sufijo == ".docx":
-        cifras = _extraer_cifras_docx(ruta)
+        cifras = _extraer_cifras_docx(ruta, tuple(etiquetas))
     elif sufijo == ".xlsx":
         cifras = _extraer_cifras_xlsx_completo(ruta)
     elif sufijo == ".pdf":

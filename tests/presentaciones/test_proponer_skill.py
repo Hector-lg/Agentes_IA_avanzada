@@ -26,7 +26,9 @@ from basecards.herramientas.skills import (
     clasificar_cambio,
     etiqueta_skill,
     siguiente_version,
+    skill_derivar,
     skill_descartar_borrador,
+    skill_formato_principal,
     skill_mas_parecida,
     skill_probar,
     skill_promover,
@@ -49,7 +51,8 @@ def huella(carpeta: Path) -> str:
         p for p in carpeta.rglob("*") if p.is_file() and "__pycache__" not in p.parts
     ):
         digest.update(archivo.relative_to(carpeta).as_posix().encode())
-        digest.update(archivo.read_bytes())
+        # Sin finales de línea: git los cambia al restaurar en Windows.
+        digest.update(archivo.read_bytes().replace(b"\r\n", b"\n"))
     return digest.hexdigest()
 
 
@@ -491,6 +494,7 @@ class Herramientas:
             metricas_calcular=metricas,
             graficas_generar=graficas,
             pptx_ensamblar=ensamblar,
+            reporte_docx_ensamblar=ensamblar,
             documento_verificar_cifras=verificar,
             documento_convertir=lambda *a, **k: None,
             publicar=lambda origen, destino: destino,
@@ -737,3 +741,118 @@ def test_descartar_aparta_el_borrador(catalogo) -> None:
         s.origen == "aprobadas"
         for s in skills_listar(catalogo, incluir_borradores=True, user_id="ana")
     )
+
+
+# ---------------------------------------------------------------------------
+# Pedir una skill nueva (skill_derivar)
+# ---------------------------------------------------------------------------
+
+
+def test_derivar_crea_un_borrador_con_nombre_y_formato_nuevos(catalogo) -> None:
+    antes = huella(catalogo / "aprobadas")
+
+    borrador = skill_derivar(
+        NOMBRE,
+        "reporte-trimestral",
+        "ana",
+        motivo="Reporte trimestral en Word",
+        formato="docx",
+        raiz=catalogo,
+    )
+
+    ruta = Path(borrador.ruta)
+    assert huella(catalogo / "aprobadas") == antes
+    assert ruta == catalogo / "borradores" / "ana" / "reporte-trimestral-1.0.0"
+    assert borrador.validacion["valido"], borrador.validacion["errores"]
+    assert skill_formato_principal(ruta) == "docx"
+    assert not (ruta / "template.pptx").exists()
+    texto = (ruta / "SKILL.md").read_text(encoding="utf-8")
+    assert "name: reporte-trimestral" in texto and "docx_ensamblar" in texto
+    assert "pptx_ensamblar" not in texto
+    assert "# Reporte trimestral" in texto and "## Secciones" in texto
+    metadata = json.loads((ruta / "metadata.json").read_text(encoding="utf-8"))
+    assert (metadata["name"], metadata["version"], metadata["aprobador"]) == (
+        "reporte-trimestral",
+        "1.0.0",
+        "pendiente",
+    )
+    assert metadata["salidas"][0] == "docx"
+    assert borrador.diff["base"] == NOMBRE and borrador.diff["version_actual"] is None
+    assert skill_probar(ruta).ok
+
+
+def test_derivar_sin_formato_conserva_el_de_la_base(catalogo) -> None:
+    borrador = skill_derivar(NOMBRE, "cosechas-bis", "ana", motivo="Variante", raiz=catalogo)
+    assert skill_formato_principal(Path(borrador.ruta)) == "pptx"
+
+
+def test_derivar_rechaza_nombres_tomados_o_repetidos(catalogo) -> None:
+    with pytest.raises(SkillError) as tomado:
+        skill_derivar(NOMBRE, "rentabilidad", "ana", motivo="x", raiz=catalogo)
+    assert tomado.value.codigo == "E-SKL-077"
+    skill_derivar(NOMBRE, "nueva-skill", "ana", motivo="x", raiz=catalogo)
+    with pytest.raises(SkillError) as repetido:
+        skill_derivar(NOMBRE, "nueva-skill", "ana", motivo="x", raiz=catalogo)
+    assert repetido.value.codigo == "E-SKL-071"
+    with pytest.raises(SkillError):
+        skill_derivar(NOMBRE, "Nombre Malo", "ana", motivo="x", raiz=catalogo)
+    with pytest.raises(SkillError):
+        skill_derivar(NOMBRE, "sin-motivo", "ana", motivo=" ", raiz=catalogo)
+
+
+def test_la_skill_pedida_se_promueve_con_su_etiqueta(catalogo, repo) -> None:
+    borrador = skill_derivar(
+        NOMBRE, "reporte-trimestral", "ana", motivo="Reporte", formato="docx", raiz=catalogo
+    )
+
+    promocion = skill_promover(Path(borrador.ruta), "lider1", raiz=catalogo)
+
+    assert promocion.etiqueta == "skill/reporte-trimestral@1.0.0"
+    assert (catalogo / "aprobadas" / "reporte-trimestral" / "SKILL.md").is_file()
+    assert skill_validar(catalogo / "aprobadas" / "reporte-trimestral", raiz=catalogo).valido
+    assert _git(repo, "tag", "--list", promocion.etiqueta) == promocion.etiqueta
+
+
+@pytest.mark.skipif(not CUBO.is_file(), reason="no hay cubo local del corte 202609")
+def test_flujo_completo_real_de_una_skill_pedida_en_word(catalogo, repo, tmp_path) -> None:
+    """Pedir → pruebas → deck de ejemplo → líder aprueba → promoción → reporte → publicar."""
+    from basecards.presentaciones.servicio import Identidad, ServicioPresentaciones
+    from tests.presentaciones.test_servicio import EjecutorInmediato
+
+    ana = Identidad("ana", ("analista",), "riesgo")
+    lider = Identidad("lider1", ("lider_riesgo",), "riesgo")
+    servicio = ServicioPresentaciones(
+        raiz=tmp_path / "artefactos",
+        raiz_skills_dir=catalogo,
+        ejecutor=EjecutorInmediato(),
+        registrador_auditoria=lambda evento: evento,
+    )
+
+    trabajo = servicio.solicitar_skill(
+        ana,
+        base=NOMBRE,
+        nombre="reporte-comite",
+        motivo="Reporte para el comité de riesgo",
+        formato="docx",
+        cohorte="202401",
+        corte="202609",
+        mob_min=0,
+        mob_max=6,
+        redaccion="plantilla",
+    )
+    pausa = servicio.obtener(lider, trabajo.id)
+    assert pausa.estado == "aprobacion_skill", pausa.error
+    assert pausa.pendiente["deck_ejemplo"]["ruta"].endswith(".docx")
+    assert pausa.pendiente["verificacion"]["discrepancias"] == 0
+    assert servicio.archivo(lider, trabajo.id, "ejemplo").suffix == ".docx"
+
+    servicio.decidir(lider, trabajo.id, decision="aprobar")
+    revision = servicio.obtener(ana, trabajo.id)
+    assert revision.estado == "aprobacion_publicacion", revision.error
+    assert revision.verificacion["discrepancias"] == 0
+    assert _git(repo, "tag", "--list", "skill/reporte-comite@1.0.0") == "skill/reporte-comite@1.0.0"
+
+    servicio.decidir(ana, trabajo.id, decision="aprobar")
+    final = servicio.obtener(ana, trabajo.id)
+    assert final.estado == "publicado"
+    assert servicio.archivo(ana, trabajo.id, "documento").name == "reporte-comite_202609.docx"

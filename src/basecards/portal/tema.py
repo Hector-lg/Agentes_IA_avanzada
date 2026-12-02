@@ -87,15 +87,19 @@ h1, h2, h3 {{ color: {TINTA}; letter-spacing: -0.01em; }}
   margin-left: auto; border-radius: 999px; padding: 2px 8px; background: #EDF2F3; color: {SUAVE};
   font-size: 0.66rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
 }}
-/* Subpanel de una etapa con varias páginas: se abre al pasar el mouse o con el teclado */
-[class*="st-key-bc-grupo-"] {{ position: relative; gap: 0; }}
+/* Subpanel de una etapa con varias páginas: se abre al pasar el mouse o con el teclado.
+   Es fijo y anclado a su encabezado (CSS anchor positioning) para salir por fuera de la barra
+   sin quitarle el scroll. Sin soporte de anclas, o en el celular, va debajo de la opción. */
+[class*="st-key-bc-grupo-"] {{ gap: 0; anchor-scope: --bc-grupo; }}
+.bc-grupo {{ anchor-name: --bc-grupo; }}
 [class*="st-key-bc-sub-"] {{
-  display: none; position: absolute; top: -12px; left: calc(100% + 10px); width: 250px;
+  display: none; position: fixed; position-anchor: --bc-grupo; width: 250px;
+  top: calc(anchor(top) - 12px); left: calc(anchor(right) + 20px);
   z-index: 1000000; gap: 2px; padding: 12px 10px; border-radius: 22px; background: {AGUA_CLARO};
   box-shadow: 0 10px 30px rgba(0, 20, 28, 0.25);
 }}
 [class*="st-key-bc-sub-"]::before {{
-  content: ""; position: absolute; top: 0; bottom: 0; left: -16px; width: 16px;
+  content: ""; position: absolute; top: 0; bottom: 0; left: -26px; width: 26px;
 }}
 [class*="st-key-bc-grupo-"]:hover [class*="st-key-bc-sub-"],
 [class*="st-key-bc-grupo-"]:focus-within [class*="st-key-bc-sub-"] {{ display: flex; }}
@@ -104,9 +108,10 @@ h1, h2, h3 {{ color: {TINTA}; letter-spacing: -0.01em; }}
 [class*="st-key-bc-sub-"] [class*="st-key-bc-nav-activa"] [data-testid="stPageLink"] a {{
   background: #fff !important;
 }}
-@media (min-width: 768px) {{
-  [data-testid="stSidebar"], [data-testid="stSidebarContent"],
-  [data-testid="stSidebarUserContent"] {{ overflow: visible !important; }}
+@supports not (anchor-name: --bc-grupo) {{
+  [class*="st-key-bc-sub-"] {{
+    display: flex; position: static; width: auto; margin: 2px 0 4px 18px; box-shadow: none;
+  }}
 }}
 @media (max-width: 767px) {{
   [class*="st-key-bc-sub-"] {{

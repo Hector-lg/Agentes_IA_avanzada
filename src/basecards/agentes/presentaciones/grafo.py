@@ -21,6 +21,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send, interrupt
 
 from basecards.herramientas.cifras import cifras_esperadas
+from basecards.herramientas.docx_reporte import cifras_esperadas_reporte
 from basecards.herramientas.graficas import predicciones_son_de_prueba
 from basecards.herramientas.pptx_ensamblar import leer_secciones_skill
 from basecards.presentaciones.contexto_seccion import (
@@ -127,6 +128,8 @@ class PresentacionesDependencies:
     deck_ejemplo: Tool | None = None
     registrar_decision: Tool | None = None
     plazo_aprobacion_horas: int = 72
+    # Skills cuya salida principal es un reporte Word (``salidas: [docx, ...]``).
+    reporte_docx_ensamblar: Tool | None = None
     reloj: Callable[[], Any] | None = None
 
 
@@ -225,6 +228,11 @@ def _metricas_resumen(metricas: dict[str, float | int]) -> dict[str, Any]:
 def _secciones_para_redactar(state: GraphState) -> list[dict[str, Any]]:
     reintento = state.get("secciones_reintento") or []
     return reintento or state.get("secciones", [])
+
+
+def _es_reporte_docx(ruta: str | None) -> bool:
+    """El borrador es un reporte Word: el servicio le pone ``.docx`` si la skill sale así."""
+    return bool(ruta) and Path(str(ruta)).suffix.lower() == ".docx"
 
 
 def _route_graficas(state: GraphState) -> list[Send]:
@@ -540,7 +548,12 @@ def construir_grafo(
                 raise ValueError("falta ruta_pptx para el borrador")
             graficas, tablas = _graficas_y_tablas(state)
             contenido = _contenido_desde_redaccion(state)
-            salida = dependencias.pptx_ensamblar(
+            ensamblar = dependencias.pptx_ensamblar
+            if _es_reporte_docx(ruta_pptx):
+                if dependencias.reporte_docx_ensamblar is None:
+                    raise ValueError("la skill sale en .docx y no hay ensamblador de reportes")
+                ensamblar = dependencias.reporte_docx_ensamblar
+            salida = ensamblar(
                 ruta_skill,
                 ruta_pptx,
                 metricas=state.get("metricas", {}),
@@ -556,7 +569,12 @@ def construir_grafo(
     def verificar_cifras(state: GraphState) -> dict[str, Any]:
         try:
             graficas, tablas = _graficas_y_tablas(state)
-            esperadas, etiquetas = cifras_esperadas(
+            esperar = (
+                cifras_esperadas_reporte
+                if _es_reporte_docx(state.get("ruta_pptx"))
+                else cifras_esperadas
+            )
+            esperadas, etiquetas = esperar(
                 _skill_path(state["skill"]),
                 metricas=state.get("metricas", {}),
                 contenido=_contenido_desde_redaccion(state),

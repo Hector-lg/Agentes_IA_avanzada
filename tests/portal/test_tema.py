@@ -79,3 +79,11 @@ def test_logos_de_banamex_con_fondo_transparente():
         imagen = Image.open(recursos / nombre)
         assert imagen.mode == "RGBA" and imagen.height == 96
         assert imagen.getpixel((0, 0))[3] == 0  # la esquina es transparente
+
+
+def test_la_barra_lateral_conserva_su_scroll():
+    """El subpanel del menú sale de la barra anclado y fijo, sin quitarle el scroll a la barra
+    (con `overflow: visible` ya no se podía bajar a los filtros de los tableros)."""
+    assert "overflow: visible" not in tema.CSS
+    assert "position: fixed; position-anchor: --bc-grupo" in tema.CSS
+    assert "@supports not (anchor-name: --bc-grupo)" in tema.CSS  # sin anclas: debajo

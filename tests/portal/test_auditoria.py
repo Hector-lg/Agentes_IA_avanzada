@@ -1,4 +1,4 @@
-"""E7 · Auditoría: roles y cliente de `/aprobaciones` y `/auditoria`, con el ejemplo local."""
+"""E7 · Auditoría: roles, cliente de `/aprobaciones` y `/auditoria`, ejemplo local y página."""
 
 from __future__ import annotations
 
@@ -12,7 +12,11 @@ from basecards.plataforma import policy
 from basecards.plataforma.auditoria import verificar_cadena
 from basecards.portal import auditoria, sesion
 from basecards.portal.cliente import ClienteAPI, SesionExpirada
+from tests.portal import test_portal
+from tests.portal.test_portal import claims
 
+PAGINA = "paginas/auditoria.py"
+portal = test_portal.portal  # el portal con el corte publicado y la API simulada
 PENDIENTE = {"id": "a1", "estado": "pendiente", "rol_requerido": "analista", "agente": "copiloto"}
 
 
@@ -152,3 +156,78 @@ def test_ejemplo_local_con_cadena_real():
     assert set(tabla["Agente"]) == {"Copiloto", "Agente de Soporte"}
     assert auditoria.nombre_agente("agente x actuando en nombre de usuario y") == "x"
     assert len(ejemplo.exportar().decode().splitlines()) == 5
+
+
+class ApiDePrueba(auditoria.BackendEjemplo):
+    """La API con login, sin red: los mismos datos que el ejemplo, sin la marca de ejemplo."""
+
+    ejemplo = False
+
+
+@pytest.fixture
+def con_api(portal, monkeypatch):
+    api = ApiDePrueba("lider1")
+    monkeypatch.setattr(auditoria, "backend_para", lambda usuario, sesion_st: api)
+    return portal
+
+
+def _html(at) -> str:
+    return " ".join(h.proto.body for h in at.get("html"))
+
+
+def test_analista_local_aprueba_y_rechaza(portal, monkeypatch):
+    monkeypatch.setenv("PORTAL_SIN_LOGIN", "1")
+    at = portal.run().switch_page(PAGINA).run()
+    assert not at.exception
+    assert at.title[0].value == "Auditoría"
+    html = _html(at)
+    assert "Datos de ejemplo · modo local" in html
+    assert '<p class="bc-ceja">Por aprobar</p><div class="bc-valor">2</div>' in html
+    assert [t.label for t in at.tabs] == ["Por aprobar", "Resueltas", "Bitácora"]
+    rechazar = next(b for b in at.button if b.label == "Rechazar")
+    at = rechazar.click().run()
+    assert "Para rechazar, escribe por qué" in at.warning[0].value
+    at = next(b for b in at.button if b.label == "Aprobar").click().run()
+    assert not at.exception
+    assert "Aprobaste la propuesta de Copiloto." in at.success[0].value
+    assert '<p class="bc-ceja">Por aprobar</p><div class="bc-valor">1</div>' in _html(at)
+
+
+def test_auditor_lee_bitacora_sin_decidir(con_api):
+    con_api.user = claims("auditor")
+    at = con_api.run().switch_page(PAGINA).run()
+    assert not at.exception
+    assert "Datos de ejemplo" not in _html(at)
+    assert [t.label for t in at.tabs] == ["Por aprobar", "Resueltas", "Bitácora"]
+    assert not [b for b in at.button if b.label in {"Aprobar", "Rechazar"}]
+    assert "Solo el rol analista decide esta aprobación." in [c.value for c in at.caption]
+    assert '<div class="bc-valor">Íntegra</div>' in _html(at)
+    assert any(b.label == "Preparar exportación (JSONL)" for b in at.button)
+    assert len(at.dataframe[-1].value) == 4  # la bitácora
+
+
+def test_analista_con_login_no_ve_la_bitacora(con_api):
+    con_api.user = claims("analista")
+    at = con_api.run().switch_page(PAGINA).run()
+    assert not at.exception
+    assert [t.label for t in at.tabs] == ["Por aprobar", "Resueltas"]
+    assert "Cadena de hashes" not in _html(at)
+    assert sum(b.label == "Aprobar" for b in at.button) == 2
+
+
+def test_dueno_de_datos_no_tiene_la_pagina(con_api):
+    con_api.user = claims("dueno_datos")
+    at = con_api.run()
+    with pytest.raises(ValueError, match="Could not find a navigation page"):
+        at.switch_page(PAGINA)
+
+
+def test_el_inicio_avisa_lo_que_espera_aprobacion(portal, monkeypatch):
+    monkeypatch.setenv("PORTAL_SIN_LOGIN", "1")
+    at = portal.run()
+    assert not at.exception
+    html = _html(at)
+    assert "2 aprobaciones pendientes" in html  # tarjeta E7 del pipeline
+    assert "Copiloto · Riesgo alto: el memo pide escalar" in html
+    assert '<span class="bc-insignia bc-t-durazno">Aprobar</span>' in html
+    assert "Revisar en Auditoría (E7)" in [e.proto.label for e in at.get("page_link")]

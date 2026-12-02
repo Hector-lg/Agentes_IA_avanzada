@@ -12,13 +12,19 @@ import os
 
 import streamlit as st
 
-from basecards.portal import cliente, estado, resumen, sesion, tema
+from basecards.portal import auditoria, cliente, estado, resumen, sesion, tema
 
 TONO_PASO = {"completo": "menta", "revisar": "durazno", "esperando": "durazno", "pendiente": "gris"}
 NOMBRE_PASO = {"completo": "Completo", "revisar": "Revisar", "esperando": "Esperando"}
 TONO_TIPO = {"Código": "gris", "Código · ML": "cielo", "Código + LLM": "lila", "Persona": "durazno"}
 MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
-NOMBRE_NIVEL = {"critica": "Crítico", "alta": "Alto", "media": "Medio", "pendiente": "Pendiente"}
+NOMBRE_NIVEL = {
+    "critica": "Crítico",
+    "alta": "Alto",
+    "media": "Medio",
+    "pendiente": "Pendiente",
+    "aprobar": "Aprobar",
+}
 
 
 @st.cache_data(ttl=60, show_spinner="Leyendo el estado del corte…")
@@ -29,6 +35,35 @@ def cargar(corte: int) -> resumen.Resumen:
 @st.cache_data(ttl=30, show_spinner="Consultando la API…")
 def cargar_salud() -> dict:
     return estado.salud_servicios()
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def pendientes_api(token: str) -> list[dict]:
+    return auditoria.BackendAPI(cliente.ClienteAPI(token)).aprobaciones("pendiente")
+
+
+def por_aprobar(usuario: sesion.Usuario | None) -> list[dict]:
+    """Propuestas de los agentes que decide el rol del usuario (E7). Sin API, ninguna."""
+    if usuario is None or not usuario.puede("auditoria"):
+        return []
+    try:
+        if usuario.token and not sesion.sin_login():
+            filas = pendientes_api(usuario.token)
+        else:  # modo local: el ejemplo de la página E7
+            filas = auditoria.backend_para(usuario, st.session_state).aprobaciones("pendiente")
+    except (auditoria.ErrorAuditoria, cliente.ErrorSesion):
+        return []
+    return [f for f in filas if auditoria.puede_resolver(usuario, f)]
+
+
+def aviso_aprobacion(fila: dict) -> resumen.Aviso:
+    agente = auditoria.NOMBRE_AGENTE.get(fila["agente"], fila["agente"])
+    return resumen.Aviso(
+        "aprobar",
+        f"{agente} · {auditoria.titulo_resumen(fila.get('resumen'))}",
+        f"Pide {fila.get('solicitante') or 'alguien'} · "
+        f"{auditoria.fecha_corta(fila.get('creado_en'))}",
+    )
 
 
 def plural(n: int, singular: str, plural_: str) -> str:
@@ -110,12 +145,12 @@ def indicadores(r: resumen.Resumen) -> None:
     )
 
 
-def pipeline(r: resumen.Resumen) -> None:
+def pipeline(r: resumen.Resumen, aprobaciones: int) -> None:
     leyenda = tema.chips(
         [("Código", "gris"), ("ML", "cielo"), ("LLM", "lila"), ("Persona", "durazno")]
     )
     pasos = []
-    for p in resumen.pipeline(r):
+    for p in resumen.pipeline(r, aprobaciones):
         tipo = tema.insignia(p.tipo, TONO_TIPO.get(p.tipo, "gris"))
         estado_paso = tema.insignia(NOMBRE_PASO.get(p.estado, "Pendiente"), TONO_PASO[p.estado])
         pasos.append(
@@ -129,9 +164,9 @@ def pipeline(r: resumen.Resumen) -> None:
     )
 
 
-def atencion(r: resumen.Resumen) -> str:
+def atencion(r: resumen.Resumen, pendientes: list[dict]) -> str:
     filas = []
-    for a in resumen.avisos(r):
+    for a in resumen.avisos(r, extra=[aviso_aprobacion(f) for f in pendientes]):
         tono = tema.TONO_SEVERIDAD.get(a.nivel, "durazno")
         filas.append(
             f"<li>{tema.insignia(NOMBRE_NIVEL.get(a.nivel, a.nivel.capitalize()), tono)}"
@@ -220,10 +255,15 @@ with cabecera:
     st.caption("Estado del último corte cargado y lo que espera una decisión tuya.")
 
 usuario = st.session_state.get("usuario")
+pendientes = por_aprobar(usuario)
 dictamen(r, usuario)
 indicadores(r)
-pipeline(r)
+pipeline(r, len(pendientes))
 izq, der = st.columns(2)
-izq.html(atencion(r))
+izq.html(atencion(r, pendientes))
+if pendientes:
+    izq.page_link(
+        "paginas/auditoria.py", label="Revisar en Auditoría (E7)", icon=":material/gavel:"
+    )
 der.html(actividad(r))
 servicios(cargar_salud(), usuario.token if usuario else "")

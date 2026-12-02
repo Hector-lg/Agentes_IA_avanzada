@@ -31,7 +31,7 @@ MENU = [
     ("E4", "Tickets", [("tickets", "Tickets")]),
     ("E5", "Chat y copiloto", [("copiloto", "Chat y copiloto")]),
     ("E6", "Documentos", [("documentos", "Documentos")]),
-    ("E7", "Auditoría", []),
+    ("E7", "Auditoría", [("auditoria", "Auditoría")]),
 ]
 
 

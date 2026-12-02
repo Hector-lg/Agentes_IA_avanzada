@@ -104,6 +104,29 @@ def test_marcadores_se_sustituyen_con_la_cifra_de_la_llamada() -> None:
     assert resultado["motivo_cierre"] == "ok"
 
 
+def test_exploracion_no_hereda_la_revision_del_analisis() -> None:
+    estado = _estado(
+        {
+            "tipo": "exploracion_cubo",
+            "respuesta_texto": "Hay 12 cosechas en el corte.",
+            "datos_resumen": {"cosechas": 12},
+            "requiere_revision_humana": True,
+        },
+        requiere_revision_humana=True,
+        triage={"tipo": "exploracion_cubo", "cohortes": [], "filtros": {}},
+    )
+
+    resultado = nodo_cierre()(estado)
+
+    assert resultado["requiere_revision_humana"] is False
+    assert resultado["motivo_cierre"] == "ok"
+    assert resultado["salida"]["respuesta_texto"] == "Hay 12 cosechas en el corte."
+    assert resultado["salida"]["datos_resumen"] == {"cosechas": 12}
+    assert "confianza" not in resultado["salida"]
+    assert "requiere_revision_humana" not in resultado["salida"]
+    assert "nivel_riesgo" not in resultado["salida"]
+
+
 def test_numero_literal_en_el_memo_no_es_un_cierre_limpio() -> None:
     salida = _salida(
         rentabilidad_esperada="sin cifra",

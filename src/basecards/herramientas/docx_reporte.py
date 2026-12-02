@@ -322,7 +322,15 @@ def reporte_docx_ensamblar(
             raise DocxError("E-DOC-020", f"la sección {seccion.clave!r} debe ser un mapa")
         if seccion.tipo == "portada":
             titulo = _texto(datos.get("titulo") or _leer_titulo_skill(ruta), metricas, "portada")
-            _parrafo(doc, titulo, "Title", branding, color=_color(branding, "primario"))
+            _parrafo(
+                doc,
+                titulo,
+                "Title",
+                branding,
+                tamano=_tamano(branding, "titulo", 20) + 6,
+                color=_color(branding, "primario"),
+                negrita=True,
+            )
             subtitulo = datos.get("subtitulo") or (f"Corte {corte}" if corte else "")
             if subtitulo:
                 _parrafo(doc, _texto(subtitulo, metricas, "portada"), "Subtitle", branding)

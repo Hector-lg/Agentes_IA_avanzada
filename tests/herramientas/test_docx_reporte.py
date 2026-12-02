@@ -67,12 +67,12 @@ def test_arma_portada_secciones_imagen_y_tablas(tmp_path: Path) -> None:
     doc = Document(str(_armar(tmp_path)))
     textos = [p.text for p in doc.paragraphs]
 
-    assert textos[0] == "Seguimiento de cosechas"
+    assert textos[1] == "Seguimiento de cosechas"  # el primer párrafo es el logo
     assert "Corte 202609" in textos
     assert "La cosecha 202401 abrió 1,200 cuentas" in textos
     assert any("8.66%" in t for t in textos)
     assert not any("{{m." in t for t in textos)
-    assert len(doc.inline_shapes) == 1  # la gráfica de volumen como imagen
+    assert len(doc.inline_shapes) == 2  # el logo y la gráfica de volumen
     celdas = [c.text for t in doc.tables for fila in t.rows for c in fila.cells]
     assert {"Cuentas", "1,200", "950", "8.66%", "DARIA 2.0"} <= set(celdas)
     assert (tmp_path / "graficas" / "volumen_cosecha.png").is_file()
@@ -159,7 +159,7 @@ def test_reporte_real_sin_discrepancias(tmp_path: Path) -> None:
     for seccion in leer_secciones_skill(SKILL):
         if seccion.tipo == "portada":
             contenido[seccion.clave] = {"titulo": seccion.titulo}
-        elif seccion.tipo in {"resumen", "cierre"}:
+        elif seccion.tipo in {"resumen", "cierre", "texto"}:
             contenido[seccion.clave] = {"titulo": seccion.titulo, "vinetas": [f"Valor {marcador}."]}
         else:
             datos = graficas_generar(

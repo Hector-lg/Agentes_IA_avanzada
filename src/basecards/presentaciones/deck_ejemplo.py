@@ -89,6 +89,11 @@ def generar_deck_ejemplo(
             if marcador:
                 vinetas.insert(0, f"El primer indicador de la skill cerró en {marcador}.")
             contenido[seccion.clave] = {"titulo": seccion.titulo, "vinetas": vinetas}
+        elif seccion.tipo == "texto":
+            contenido[seccion.clave] = {
+                "titulo": seccion.titulo,
+                "vinetas": ["Conclusiones de ejemplo: el reporte final las redacta el LLM."],
+            }
         elif seccion.tipo == "cierre":
             contenido[seccion.clave] = {
                 "titulo": seccion.titulo,

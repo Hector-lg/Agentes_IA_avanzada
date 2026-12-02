@@ -28,6 +28,8 @@ from basecards.portal.presentaciones import (
 )
 
 usuario: sesion.Usuario = st.session_state["usuario"]
+# La portada lleva el nombre de quien entró; en modo local no hay persona real.
+presentador = None if sesion.sin_login() else usuario.nombre
 backend = pres.backend_para(usuario)
 
 
@@ -93,6 +95,7 @@ if "analista" in usuario.roles:
                     "mob_min": mob[0],
                     "mob_max": mob[1],
                     "redaccion": redaccion,
+                    "presentado_por": presentador,
                 },
             )
             st.session_state["trabajo"] = creado["id"]
@@ -127,6 +130,7 @@ if "analista" in usuario.roles:
                         "formato": formato,
                         "corte": cortes[0],
                         "redaccion": "plantilla" if sesion.sin_login() else "llm",
+                        "presentado_por": presentador,
                         **defecto_base,
                     },
                 )

@@ -51,7 +51,8 @@ def huella(carpeta: Path) -> str:
         p for p in carpeta.rglob("*") if p.is_file() and "__pycache__" not in p.parts
     ):
         digest.update(archivo.relative_to(carpeta).as_posix().encode())
-        digest.update(archivo.read_bytes())
+        # Sin finales de línea: git los cambia al restaurar en Windows.
+        digest.update(archivo.read_bytes().replace(b"\r\n", b"\n"))
     return digest.hexdigest()
 
 

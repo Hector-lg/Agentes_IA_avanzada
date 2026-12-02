@@ -40,6 +40,7 @@ from basecards.herramientas.docx_ensamblar import (
     _tamano,
 )
 from basecards.herramientas.pptx_ensamblar import (
+    LOGO_RUTA,
     _cargar_charts,
     _leer_titulo_skill,
     _texto_celda,
@@ -47,6 +48,7 @@ from basecards.herramientas.pptx_ensamblar import (
 )
 
 ANCHO_IMAGEN_PULGADAS = 6.4
+ANCHO_LOGO_PULGADAS = 1.6
 TIPOS_BARRAS = {"barras", "columnas"}
 
 
@@ -321,6 +323,8 @@ def reporte_docx_ensamblar(
         if not isinstance(datos, Mapping):
             raise DocxError("E-DOC-020", f"la sección {seccion.clave!r} debe ser un mapa")
         if seccion.tipo == "portada":
+            if LOGO_RUTA.is_file():
+                doc.add_picture(str(LOGO_RUTA), width=Inches(ANCHO_LOGO_PULGADAS))
             titulo = _texto(datos.get("titulo") or _leer_titulo_skill(ruta), metricas, "portada")
             _parrafo(
                 doc,

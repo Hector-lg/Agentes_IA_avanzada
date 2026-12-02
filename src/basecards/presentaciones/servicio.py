@@ -416,6 +416,7 @@ class ServicioPresentaciones:
         mob_min: int,
         mob_max: int,
         redaccion: Redaccion = "llm",
+        presentado_por: str | None = None,
     ) -> Trabajo:
         """Crea el trabajo y lanza el grafo en segundo plano."""
         if not quien.tiene("analista"):
@@ -442,6 +443,7 @@ class ServicioPresentaciones:
             mob_min=mob_min,
             mob_max=mob_max,
             redaccion=redaccion,
+            presentado_por=presentado_por,
         )
 
     def solicitar_skill(
@@ -457,6 +459,7 @@ class ServicioPresentaciones:
         mob_min: int = 0,
         mob_max: int = 12,
         redaccion: Redaccion = "llm",
+        presentado_por: str | None = None,
     ) -> Trabajo:
         """Pide una skill nueva a partir de una aprobada y la manda a aprobar.
 
@@ -500,6 +503,7 @@ class ServicioPresentaciones:
             mob_min=mob_min,
             mob_max=mob_max,
             redaccion=redaccion,
+            presentado_por=presentado_por,
         )
 
     @staticmethod
@@ -526,6 +530,7 @@ class ServicioPresentaciones:
         mob_min: int,
         mob_max: int,
         redaccion: Redaccion,
+        presentado_por: str | None = None,
     ) -> Trabajo:
         trabajo = Trabajo(
             id=uuid.uuid4().hex,
@@ -554,6 +559,7 @@ class ServicioPresentaciones:
             "ruta_pdf": str(carpeta / "publicado" / f"{nombre}.pdf"),
             "solicitar_miniaturas": self.sandbox_runner is not None,
             "llm_num_ctx": self._num_ctx,
+            "presentado_por": (presentado_por or "").strip()[:80] or None,
         }
         trabajo.ruta_pptx = entrada["ruta_pptx"]
         self._guardar(trabajo)

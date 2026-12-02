@@ -60,6 +60,7 @@ class SolicitudPresentacion(BaseModel):
     mob_min: int = Field(ge=0, le=60)
     mob_max: int = Field(ge=0, le=60)
     redaccion: Literal["llm", "plantilla"] = "llm"
+    presentado_por: str | None = Field(default=None, max_length=80)
 
 
 class SolicitudSkill(BaseModel):
@@ -76,6 +77,7 @@ class SolicitudSkill(BaseModel):
     mob_min: int = Field(default=0, ge=0, le=60)
     mob_max: int = Field(default=12, ge=0, le=60)
     redaccion: Literal["llm", "plantilla"] = "llm"
+    presentado_por: str | None = Field(default=None, max_length=80)
 
 
 def _exigir_llm(request: Request, redaccion: str) -> None:
@@ -198,6 +200,7 @@ def crear(
             mob_min=cuerpo.mob_min,
             mob_max=cuerpo.mob_max,
             redaccion=cuerpo.redaccion,
+            presentado_por=cuerpo.presentado_por,
         )
     except ServicioError as exc:
         raise _http(exc) from exc

@@ -86,6 +86,8 @@ class GraphState(TypedDict, total=False):
     solicitar_miniaturas: bool
     intentos_redaccion: int
     llm_num_ctx: int
+    # Nombre de quien presenta el documento (texto de portada, no identidad).
+    presentado_por: str | None
     error: Annotated[dict[str, Any] | None, _merge_error]
 
     # Claves internas usadas por las cargas de Send.
@@ -347,11 +349,15 @@ def _contenido_desde_redaccion(state: GraphState) -> dict[str, dict[str, Any]]:
         identificador = str(seccion["id"])
         if seccion["tipo"] == "portada":
             valor: dict[str, Any] = {"titulo": _titulo_skill(ruta)}
-            if _corte(state):
-                valor["subtitulo"] = f"Corte {_corte(state)}"
+            subtitulo = [
+                f"Corte {_corte(state)}" if _corte(state) else "",
+                f"Presenta: {state['presentado_por']}" if state.get("presentado_por") else "",
+            ]
+            if any(subtitulo):
+                valor["subtitulo"] = " · ".join(parte for parte in subtitulo if parte)
         elif identificador not in ultimas:
             continue
-        elif seccion["tipo"] in {"resumen", "cierre"}:
+        elif seccion["tipo"] in {"resumen", "cierre", "texto"}:
             valor = {"titulo": seccion["titulo"], "vinetas": ultimas[identificador].splitlines()}
         else:
             titulo, *vinetas = ultimas[identificador].splitlines() or [""]
@@ -581,6 +587,8 @@ def construir_grafo(
                 graficas=graficas,
                 tablas=tablas,
             )
+            if state.get("presentado_por"):
+                etiquetas = (*etiquetas, str(state["presentado_por"]))
             resultado = dependencias.documento_verificar_cifras(
                 state["ruta_pptx"],
                 esperadas or state.get("metricas", {}),

@@ -28,7 +28,8 @@ salidas: [docx, pdf]
 5. Curvas NCL vs. esperada — gráfica `curvas_ncl`.
 6. Riesgo por estrategia — tabla `riesgo_estrategia`.
 7. Cohortes fuera de intervalo — tabla `fuera_intervalo`.
-8. Siguientes pasos — sin cifras nuevas.
+8. Conclusiones y consideraciones — 3 mensajes: qué concluye el corte con sus cifras clave, qué supuestos o limitaciones hay que considerar (por ejemplo, que los datos son sintéticos o que hay cosechas con pocos meses) y qué conviene vigilar en el siguiente corte.
+9. Siguientes pasos — acciones concretas, sin cifras nuevas.
 
 ## Reglas de redacción
 - **Títulos con hallazgo:** cada título de sección de contenido es una oración completa que resume lo que muestra; nunca una etiqueta genérica.

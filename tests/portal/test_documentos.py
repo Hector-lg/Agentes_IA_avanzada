@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from basecards.agentes.presentaciones.grafo import PresentacionesDependencies
 from basecards.portal import presentaciones as pres
 from basecards.portal.cliente import SesionExpirada
 from basecards.portal.sesion import Usuario
@@ -243,7 +244,7 @@ def test_pedir_una_skill_desde_el_portal(portal, tmp_path, monkeypatch):
     del portal.secrets["auth"]
     at = portal.run().switch_page(PAGINA).run()
 
-    assert [e.label for e in at.expander][:1] == ["Pedir una skill nueva"]
+    assert [tab.label for tab in at.tabs] == ["Generar documento", "Pedir una skill nueva"]
     entradas = [t for t in at.text_input if t.label == "Nombre de la skill"]
     entradas[0].input("reporte-comite")
     next(a for a in at.text_area if a.label == "Para qué la necesitas").input("Comité")
@@ -254,3 +255,44 @@ def test_pedir_una_skill_desde_el_portal(portal, tmp_path, monkeypatch):
     html = " ".join(h.proto.body for h in at.get("html"))
     assert "Espera al líder de riesgo" in html
     assert any("skill nueva" in str(m.value) for m in at.markdown)
+
+
+PNG_MINIMO = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+    "0000000d4944415478da63f8ffff3f0005fe02fea75be9d00000000049454e44ae426082"
+)
+
+
+def test_las_miniaturas_se_recogen_cuando_el_trabajo_ya_termino(portal, tmp_path, monkeypatch):
+    def con_miniaturas(modo):
+        deps = _dependencias_falsas(modo)
+
+        def miniaturas(origen, destino, **_kwargs):
+            carpeta = Path(destino)
+            carpeta.mkdir(parents=True, exist_ok=True)
+            rutas = []
+            for n in (1, 2):
+                ruta = carpeta / f"diapositiva-{n:02d}.png"
+                ruta.write_bytes(PNG_MINIMO)
+                rutas.append(ruta)
+            return rutas
+
+        return PresentacionesDependencies(**{**deps.__dict__, "documento_miniaturas": miniaturas})
+
+    servicio = ServicioPresentaciones(
+        raiz=tmp_path / "artefactos",
+        fabrica_dependencias=con_miniaturas,
+        ejecutor=EjecutorInmediato(),
+        sandbox_runner=object(),
+    )
+    monkeypatch.setenv("PORTAL_SIN_LOGIN", "1")
+    monkeypatch.setattr(pres, "servicio_local", lambda: servicio)
+    del portal.secrets["auth"]
+
+    at = _generar(portal)
+    pendiente = [e for e in at.expander if e.label == "Miniaturas (2)"]
+    assert pendiente and pendiente[0].proto.expanded  # hay que decidir: se ven
+
+    at.button(key="d-aprobar").click().run()
+    publicado = [e for e in at.expander if e.label == "Miniaturas (2)"]
+    assert publicado and not publicado[0].proto.expanded  # ya terminó: recogidas

@@ -127,17 +127,21 @@ def _quitar_permitidos(texto: str) -> str:
     return PATRON_LISTA.sub(" ", restante)
 
 
-def contiene_cifras_literales(texto: str) -> bool:
-    """Indica si ``texto`` contiene cifras de negocio fuera de marcadores.
+def cifras_literales(texto: str) -> list[str]:
+    """Las cifras de negocio que ``texto`` trae fuera de marcadores, en orden de aparición.
 
     Se ignoran los números dentro de cualquier marcador, además de MOB,
     periodos, meses, categorías fijas de mora y referencias estructurales.
     """
     if not isinstance(texto, str):
-        return True
-    sin_marcadores = _enmascarar_marcadores(texto)
-    restante = _quitar_permitidos(sin_marcadores)
-    return PATRON_NUMERO.search(restante) is not None
+        return ["(texto inválido)"]
+    restante = _quitar_permitidos(_enmascarar_marcadores(texto))
+    return PATRON_NUMERO.findall(restante)
+
+
+def contiene_cifras_literales(texto: str) -> bool:
+    """Indica si ``texto`` contiene cifras de negocio fuera de marcadores."""
+    return bool(cifras_literales(texto))
 
 
 # Alias compatibles con la capa de herramientas existente.
@@ -149,6 +153,7 @@ __all__ = [
     "PATRON_MARCADOR",
     "Marcador",
     "MarcadorError",
+    "cifras_literales",
     "contiene_cifras_literales",
     "formatear_valor",
     "parsear",

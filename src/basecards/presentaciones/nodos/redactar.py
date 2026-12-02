@@ -9,7 +9,7 @@ from typing import Any, Protocol
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from basecards.presentaciones.marcadores import (
-    contiene_cifras_literales,
+    cifras_literales,
     parsear,
 )
 
@@ -97,8 +97,15 @@ def _validar(
     for etiqueta in sorted(etiquetas, key=len, reverse=True):
         if any(caracter.isalpha() for caracter in etiqueta):
             sin_nombres = sin_nombres.replace(etiqueta, " ")
-    if contiene_cifras_literales(sin_nombres):
-        return "la respuesta contiene cifras literales fuera de marcadores"
+    sueltas = cifras_literales(sin_nombres)
+    if sueltas:
+        # Se le dice al LLM cuáles fueron para que el segundo intento las quite.
+        return (
+            "la respuesta contiene cifras literales fuera de marcadores "
+            f"({', '.join(dict.fromkeys(sueltas))}); no escribas ningún número, ni cantidades "
+            "de meses, cuentas o cosechas: usa un marcador de la lista o palabras como "
+            "'varios', 'pocos' o 'la mayoría'"
+        )
     max_lineas, max_palabras = LIMITES[forma]
     lineas = texto.splitlines()
     if max_lineas is not None and len(lineas) > max_lineas:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 import pytest
 
@@ -79,3 +80,19 @@ def test_redactar_limpia_markdown_y_deja_una_vineta_por_linea() -> None:
     llm = LLMFalso(["- **Primera** idea\n2. Segunda idea\n\n• Tercera idea"])
     texto = redactar_seccion("Resumen.", {}, llm=llm, num_ctx=16384, forma="vinetas")
     assert texto.splitlines() == ["Primera idea", "Segunda idea", "Tercera idea"]
+
+
+def test_el_reintento_recibe_las_cifras_que_fallaron() -> None:
+    mensajes = []
+
+    class LLM:
+        def invoke(self, messages, **kwargs):
+            mensajes.append(str(messages[-1].content))
+            texto = "Hay 12 cuentas y 3 cosechas nuevas.\nSegunda línea.\nTercera línea."
+            return SimpleNamespace(content=texto)
+
+    with pytest.raises(RedaccionError) as exc:
+        redactar_seccion("Conclusiones", {}, llm=LLM(), num_ctx=1024, forma="vinetas")
+
+    assert "12, 3" in mensajes[1] and "no escribas ningún número" in mensajes[1]
+    assert "12, 3" in exc.value.mensaje

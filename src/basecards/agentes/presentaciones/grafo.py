@@ -272,6 +272,11 @@ def _route_redaccion(state: GraphState) -> list[Send]:
         objetivo = seccion.get("objetivo", "")
         if seccion.get("tipo") == "cierre":
             objetivo += " Cada viñeta es una acción concreta y empieza con un verbo."
+        if seccion.get("tipo") == "texto":
+            objetivo += (
+                " Escribe cada cifra solo con un marcador de la lista; si no hay marcador para"
+                " algo, descríbelo con palabras (varios, pocos, la mayoría), nunca con números."
+            )
         sends.append(
             Send(
                 "redactar_seccion",

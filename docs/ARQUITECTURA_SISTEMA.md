@@ -346,7 +346,7 @@ sequenceDiagram
 
     API->>G: invoke(entrada, config[configurable])
     G->>G: validar skill y comparar línea base
-    Note over G,API: PostgresSaver opcional con AGENT_DB_URL; E6 usa thread_id user_id / trabajo_id / presentaciones
+    Note over G,API: PostgresSaver opcional con AGENT_DB_URL, E6 usa el thread_id user_id:trabajo_id:presentaciones
     alt skill nueva o modificada
         G->>H: interrupt_skill(diff, versión, deck de ejemplo)
         H-->>G: Command(resume=decisión)

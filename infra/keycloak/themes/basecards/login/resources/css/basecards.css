@@ -1,0 +1,235 @@
+/* Login de Base Cards con la identidad visual del portal (basecards.portal.tema). */
+:root {
+  --tinta: #003746;
+  --rojo: #FF1B44;
+  --rojo-hover: #E0002E;
+  --agua: #008294;
+  --texto: #292C33;
+  --suave: #5B6B70;
+  --borde: #B9CDD3;
+}
+
+html, body {
+  margin: 0;
+  min-height: 100%;
+  background: #fff;
+  color: var(--texto);
+  font-family: 'Banamex Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+/* Franja roja arriba, como el portal */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 4px;
+  background: var(--rojo);
+  z-index: 2;
+}
+
+/* Símbolo grande en la esquina inferior derecha */
+body::after {
+  content: "";
+  position: fixed;
+  right: -70px;
+  bottom: -80px;
+  width: 420px;
+  height: 408px;
+  background: url("../img/banamex_simbolo_grande.png") no-repeat center / contain;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.login-pf-page {
+  position: relative;
+  z-index: 1;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 14vh 24px 48px;
+}
+
+/* Logo de Banamex y nombre del portal */
+#kc-header {
+  margin: 0 0 6px;
+}
+
+#kc-header-wrapper {
+  font-family: 'Banamex Display', 'Segoe UI', Roboto, Arial, sans-serif;
+  font-size: 1.7rem;
+  font-weight: 700;
+  color: var(--tinta);
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+
+#kc-header-wrapper::before {
+  content: "";
+  display: block;
+  width: 218px;
+  height: 44px;
+  margin-bottom: 18px;
+  background: url("../img/banamex_logo.png") no-repeat left center / contain;
+}
+
+.card-pf {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+}
+
+#kc-page-title {
+  font-size: 0.95rem;
+  font-weight: 400;
+  color: var(--suave);
+  margin: 0 0 28px;
+}
+
+#kc-locale {
+  display: none;
+}
+
+.form-group {
+  margin-bottom: 26px;
+}
+
+label,
+.pf-c-form__label-text {
+  display: block;
+  font-size: 0.95rem;
+  color: var(--texto);
+  margin-bottom: 6px;
+}
+
+input[type="text"],
+input[type="password"],
+input[type="email"] {
+  box-sizing: border-box;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--borde);
+  border-radius: 0;
+  background: transparent;
+  padding: 8px 0;
+  font-size: 1.05rem;
+  color: var(--texto);
+  outline: none;
+}
+
+input[type="text"]:focus,
+input[type="password"]:focus,
+input[type="email"]:focus {
+  border-bottom: 2px solid var(--agua);
+  padding-bottom: 7px;
+}
+
+input[aria-invalid="true"] {
+  border-bottom-color: var(--rojo);
+}
+
+/* El botón de ver contraseña usa íconos de PatternFly, que este tema no carga */
+.pf-c-input-group {
+  display: block;
+}
+
+.pf-c-input-group > button {
+  display: none;
+}
+
+#kc-form-options,
+#kc-form-options label {
+  font-size: 0.9rem;
+  color: var(--suave);
+}
+
+#kc-form-buttons {
+  margin-top: 8px;
+}
+
+#kc-login,
+input[type="submit"],
+.pf-c-button.pf-m-primary,
+.btn-primary {
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--rojo);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#kc-login:hover,
+input[type="submit"]:hover,
+.btn-primary:hover {
+  background: var(--rojo-hover);
+}
+
+#kc-login:focus-visible {
+  outline: 2px solid var(--tinta);
+  outline-offset: 2px;
+}
+
+a {
+  color: var(--agua);
+  text-decoration: none;
+}
+
+/* Mensajes de error o aviso */
+.pf-c-alert,
+.alert-error,
+.alert-warning,
+.alert-info,
+.alert-success {
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 0 0 22px;
+  font-size: 0.92rem;
+}
+
+.alert-error {
+  background: #FFE0E5;
+  color: #B0102F;
+}
+
+.alert-warning {
+  background: #FFE6D3;
+  color: #953A00;
+}
+
+.alert-info,
+.alert-success {
+  background: #DCEFF4;
+  color: #00566A;
+}
+
+#input-error,
+.pf-c-form__helper-text {
+  display: block;
+  color: #B0102F;
+  font-size: 0.85rem;
+  margin-top: 6px;
+}
+
+#kc-info,
+#kc-info-wrapper {
+  font-size: 0.8rem;
+  color: var(--suave);
+  margin-top: 28px;
+}
+
+@media (max-width: 640px) {
+  body::after {
+    width: 260px;
+    height: 252px;
+    right: -60px;
+    bottom: -60px;
+  }
+
+  .login-pf-page {
+    padding-top: 8vh;
+  }
+}

@@ -2,6 +2,12 @@
   "id": "basecards",
   "realm": "basecards",
   "displayName": "Base Cards",
+  "loginTheme": "basecards",
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "es"
+  ],
+  "defaultLocale": "es",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,

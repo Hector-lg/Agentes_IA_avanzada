@@ -110,6 +110,8 @@ services:
     volumes:
       - ./infra/keycloak/realm-basecards.json:/opt/keycloak/import-src/realm-basecards.json:ro
       - ./infra/keycloak/import-realm.sh:/opt/keycloak/import-realm.sh:ro
+      # Login con el diseño del portal (loginTheme del realm)
+      - ./infra/keycloak/themes/basecards:/opt/keycloak/themes/basecards:ro
     ports: ["${BIND_ADDR:-127.0.0.1}:8080:8080"]
     networks: [frontend, backend]
     depends_on:

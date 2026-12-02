@@ -137,3 +137,18 @@ def test_src_no_fija_usuarios_de_prueba() -> None:
         texto = path.read_text(encoding="utf-8")
         for usuario in USUARIOS_HUMANOS:
             assert re.search(rf"\b{re.escape(usuario)}\b", texto) is None, usuario
+
+
+def test_login_con_el_tema_del_portal() -> None:
+    realm = _realm()
+    assert realm["loginTheme"] == "basecards"
+    assert realm["defaultLocale"] == "es"
+    tema = RAIZ / "infra" / "keycloak" / "themes" / "basecards" / "login"
+    propiedades = (tema / "theme.properties").read_text(encoding="utf-8")
+    assert "parent=keycloak" in propiedades
+    assert "styles=css/basecards.css" in propiedades
+    css = (tema / "resources" / "css" / "basecards.css").read_text(encoding="utf-8")
+    for imagen in re.findall(r'url\("\.\./img/([^"]+)"\)', css):
+        assert (tema / "resources" / "img" / imagen).is_file(), imagen
+    compose = (RAIZ / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "./infra/keycloak/themes/basecards:/opt/keycloak/themes/basecards:ro" in compose

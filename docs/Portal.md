@@ -96,12 +96,14 @@ el tema: un cambio al CSS se ve al recargar la página.
 
 ### Usuarios de prueba
 
-Keycloak carga el realm `infra/keycloak/realm-basecards.json` **cada vez que arranca**
-(`kc.sh import --override true` en `infra/keycloak/import-realm.sh`): los roles y usuarios que
-están en el JSON son siempre los que hay en Keycloak, aunque el realm ya exista en Postgres. Cada
-usuario lleva un `id` fijo, así su `sub` (con el que E6 guarda los trabajos) no cambia entre
-arranques. Un usuario creado a mano en la consola se pierde al reiniciar: los usuarios se dan de alta
-en el JSON. Todos usan la contraseña `DEV_USER_PASSWORD` del `.env`.
+Keycloak aplica el realm `infra/keycloak/realm-basecards.json` **cada vez que arranca**
+(`infra/keycloak/import-realm.sh`): ya arrancado, `kcadm` corre `partialImport` con OVERWRITE para
+roles, usuarios y clientes, y `update` para los ajustes del realm. Así los roles y usuarios del JSON
+son siempre los que hay en Keycloak, aunque el realm ya exista en Postgres. El realm no se borra:
+conserva sus llaves de firma, y los tokens emitidos antes de un reinicio siguen valiendo (si se
+regeneraran, **Salir** fallaría con "id_token_hint" inválido). Cada usuario lleva un `id` fijo, así
+su `sub` (con el que E6 guarda los trabajos) no cambia. Los usuarios se dan de alta en el JSON; uno
+creado a mano en la consola se conserva, pero los del JSON se reescriben tal como están ahí. Todos usan la contraseña `DEV_USER_PASSWORD` del `.env`.
 
 | Usuario | Rol | Qué hace en el portal |
 |---|---|---|

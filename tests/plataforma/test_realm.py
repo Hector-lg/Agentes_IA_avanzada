@@ -105,10 +105,14 @@ def test_script_resuelve_dev_user_password() -> None:
     assert "DEV_USER_PASSWORD=cambiar_me" in texto
     assert "OIDC_CLIENT_SECRET" in texto
     assert "OIDC_REDIRECT_URI" in texto
-    # Cada arranque reemplaza el realm con el JSON: los roles y usuarios versionados siempre
-    # son los que están en Keycloak, aunque el realm ya exista en Postgres.
-    assert 'kc.sh import --file "$dst" --override true' in texto
-    assert texto.rstrip().endswith("exec /opt/keycloak/bin/kc.sh start-dev")
+    # Cada arranque aplica el JSON sobre el realm vivo (roles, usuarios, clientes y ajustes),
+    # aunque ya exista en Postgres. No lo borra: así se conservan las llaves de firma y los
+    # tokens emitidos antes del reinicio siguen valiendo (Salir manda id_token_hint).
+    assert "start-dev --import-realm &" in texto
+    assert "partialImport -r basecards -s ifResourceExists=OVERWRITE" in texto
+    assert 'update realms/basecards -f "$dst"' in texto
+    assert "--override true" not in texto
+    assert texto.rstrip().endswith('wait "$keycloak"')
 
 
 def test_sesion_de_una_jornada() -> None:

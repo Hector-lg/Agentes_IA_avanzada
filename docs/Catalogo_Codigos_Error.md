@@ -311,7 +311,7 @@ Las advertencias no bloquean la validación, pero indican que la skill puede mej
 
 | Código | Qué significa | Qué hacer |
 |---|---|---|
-| `W-SKL-100` | No hay `template.pptx`; se usará la plantilla institucional de respaldo | Agregar `template.pptx` si la skill necesita una plantilla propia |
+| `W-SKL-100` | Una skill de presentación no tiene `template.pptx`; se usará la plantilla institucional de respaldo. No aplica a las skills de reporte Word | Agregar `template.pptx` si la skill necesita una plantilla propia |
 | `W-SKL-101` | Falta la carpeta `ejemplos/` o `tests/` | Agregarlas si la skill debe incluir ejemplos o pruebas |
 | `W-SKL-102` | No se pudo cruzar `metrics.yaml` o `charts.yaml` porque `schema.json` es inválido | Corregir primero `schema.json` |
 | `W-SKL-103` | Una gráfica de `charts.yaml` no se menciona en `SKILL.md` | Mencionarla en el cuerpo de la skill o eliminarla |

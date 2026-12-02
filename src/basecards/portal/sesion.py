@@ -5,7 +5,7 @@ identidad sale de los claims del ID token (`sub`, `name`, `roles` y `area`). El 
 como Bearer a la API, que lo vuelve a validar (RP-03).
 
 Sin login configurado, el portal solo abre con `PORTAL_SIN_LOGIN=1`: modo local para desarrollo,
-sin token y con el rol `analista`.
+sin token y con dos personas de prueba que se eligen en la barra lateral (`USUARIOS_LOCALES`).
 """
 
 from __future__ import annotations
@@ -51,7 +51,20 @@ class Usuario:
         return bool(set(self.roles) & ACCESO.get(pagina, frozenset()))
 
 
-USUARIO_LOCAL = Usuario(id="local", nombre="Modo local", roles=("analista",), area="local")
+# Modo local (demo): dos personas, porque la plataforma separa funciones. Quien pide una skill
+# nueva no puede aprobarla (S-09, E-AUT-004), así que un solo usuario nunca podría hacerlo todo.
+# `local` tiene todos los roles menos `lider_riesgo`: genera, publica y ve el resto de las
+# páginas. `local-lider` es el `lider_riesgo` que aprueba las skills nuevas.
+USUARIO_LOCAL = Usuario(
+    id="local",
+    nombre="Modo local",
+    roles=("analista", "dueno_datos", "admin", "auditor"),
+    area="local",
+)
+USUARIO_LIDER_LOCAL = Usuario(
+    id="local-lider", nombre="Modo local (líder de riesgo)", roles=("lider_riesgo",), area="local"
+)
+USUARIOS_LOCALES: dict[str, Usuario] = {u.id: u for u in (USUARIO_LOCAL, USUARIO_LIDER_LOCAL)}
 
 
 def sin_login() -> bool:

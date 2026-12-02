@@ -15,7 +15,10 @@ La imagen se construye con ``infra/sandbox/Dockerfile``::
 
     docker build -t bc/sandbox:0.1.0 infra/sandbox
 
-El servicio de presentaciones lo usa cuando ``BASECARDS_SANDBOX=docker``.
+El servicio de presentaciones lo usa cuando ``BASECARDS_SANDBOX=docker`` (la API o el portal
+corren en el host y lanzan ``docker run`` directo). Con ``BASECARDS_SANDBOX=servicio`` la API le
+pide cada conversión al servicio ``sandbox-runner`` (Manual §4.3.2), el único con acceso al motor
+de contenedores, que usa este mismo runner (``basecards.herramientas.sandbox_runner``).
 """
 
 from __future__ import annotations
@@ -48,8 +51,16 @@ class DockerSandboxRunner:
         memoria: str = "1g",
         cpus: str = "1",
         proceso: Proceso | None = None,
+        fuente_host: str | None = None,
+        usuario: str | None = None,
     ) -> None:
+        """``fuente_host`` es la ruta de ``raiz`` tal como la ve el motor de Docker. Hace falta
+        cuando el runner corre dentro de un contenedor (``sandbox-runner``): el ``--mount`` lo
+        resuelve el motor, no este proceso. ``usuario`` fija ``--user``; sin él, en Linux se usa
+        el del proceso y, dentro de un contenedor, el de la imagen del sandbox."""
         self.raiz = Path(raiz).expanduser().resolve()
+        self.fuente_host = fuente_host.rstrip("/\\") if fuente_host else None
+        self.usuario = usuario
         self.imagen = imagen or os.environ.get("SANDBOX_IMAGE") or IMAGEN_POR_DEFECTO
         self.docker = docker
         self.memoria = memoria
@@ -81,8 +92,15 @@ class DockerSandboxRunner:
             raise ValueError(f"comando no permitido en el sandbox: {comando}")
         workspace = self._workspace(argumentos)
         usuario: list[str] = []
-        if hasattr(os, "getuid"):  # en Linux, que los archivos queden del usuario del host
+        if self.usuario:
+            usuario = ["--user", self.usuario]
+        elif self.fuente_host is None and hasattr(os, "getuid"):
+            # En Linux, que los archivos queden del usuario del host.
             usuario = ["--user", f"{os.getuid()}:{os.getgid()}"]
+        fuente = str(workspace)
+        if self.fuente_host is not None:
+            relativa = workspace.relative_to(self.raiz)
+            fuente = "/".join([self.fuente_host, *relativa.parts])
         return [
             self.docker,
             "run",
@@ -104,7 +122,7 @@ class DockerSandboxRunner:
             "HOME=/tmp",
             *usuario,
             "--mount",
-            f"type=bind,src={workspace},dst={MONTAJE}",
+            f"type=bind,src={fuente},dst={MONTAJE}",
             "--workdir",
             str(MONTAJE),
             self.imagen,
@@ -133,10 +151,19 @@ class DockerSandboxRunner:
         )
 
 
-def runner_desde_entorno(raiz: Path | str) -> DockerSandboxRunner | None:
-    """``BASECARDS_SANDBOX=docker`` activa el runner; sin la variable no hay sandbox."""
-    if os.environ.get("BASECARDS_SANDBOX", "").strip().lower() == "docker":
+def runner_desde_entorno(raiz: Path | str) -> Any:
+    """El runner según ``BASECARDS_SANDBOX``; sin la variable no hay sandbox.
+
+    - ``docker``: ``docker run`` desde este proceso (API o portal en el host).
+    - ``servicio``: cliente HTTP del ``sandbox-runner`` en ``SANDBOX_RUNNER_URL``.
+    """
+    modo = os.environ.get("BASECARDS_SANDBOX", "").strip().lower()
+    if modo == "docker":
         return DockerSandboxRunner(raiz)
+    if modo == "servicio":
+        from basecards.herramientas.sandbox_runner import ClienteSandboxRunner
+
+        return ClienteSandboxRunner(os.environ.get("SANDBOX_RUNNER_URL") or None)
     return None
 
 

@@ -97,3 +97,13 @@ def test_publicado_e1(dirs):
     publicar_e1(dirs, dictamen=None)
     manifiesto, validacion = resumen.publicado_e1(CORTE, dirs["dir_cortes"])
     assert manifiesto["filas"] == 1234 and validacion is None
+
+
+def test_alerta_e1_con_hallazgos_graves(dirs, monkeypatch):
+    monkeypatch.delenv("FECHA_CORTE", raising=False)
+    assert not resumen.alerta_e1(dir_cortes=dirs["dir_cortes"])  # sin cortes
+    publicar_e1(dirs)  # trae R-10, de severidad alta
+    assert resumen.alerta_e1(dir_cortes=dirs["dir_cortes"])  # el corte más reciente
+    assert resumen.alerta_e1(CORTE, dirs["dir_cortes"])
+    publicar_e1(dirs, corte=202610, dictamen=None)  # sin validación, no hay alerta
+    assert not resumen.alerta_e1(202610, dirs["dir_cortes"])

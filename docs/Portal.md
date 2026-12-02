@@ -78,8 +78,15 @@ la sesión de Keycloak.
 
 ## Páginas
 
-La barra lateral tiene una entrada por etapa del flujo (E0 a E7), como en el diseño del equipo.
-Las páginas que todavía no existen aparecen atenuadas, con la marca "pronto".
+La barra lateral lleva el logo de Banamex y, debajo, un menú con una entrada por etapa del flujo
+(E0 a E7), como en el diseño del equipo. El menú imita el de banamex.com:
+
+- Es un panel blanco con esquinas redondeadas y una flecha `›` en cada opción. Al pasar el mouse,
+  la opción se resalta en agua; la página abierta queda resaltada y con su insignia en rojo.
+- Una etapa con varias páginas (E2 Modelo MPDC) abre, al pasar el mouse o con el teclado, un
+  subpanel agua con sus tableros. En el celular ese subpanel va debajo de la opción.
+- Un punto rojo en Ingesta avisa que la validación E1 del corte tiene hallazgos críticos o altos.
+- Las páginas que todavía no existen aparecen atenuadas, con la marca "Pronto".
 
 | Etapa | Página | Qué muestra | Fuente |
 |---|---|---|---|
@@ -174,11 +181,15 @@ El portal usa la identidad visual de Banamex, tomada de banamex.com y de la App 
   lila), todos con contraste AA.
 - **Tipografía.** Banamex Text y Banamex Display donde estén instaladas; si no, Segoe UI, Roboto
   o Arial. El portal no descarga fuentes (corre on-prem).
+- **Logo.** Está en `dashboard/recursos/`, con fondo transparente, en tres versiones:
+  - `banamex_logo_blanco.png` va en la barra lateral, sobre el verde azulado;
+  - `banamex_logo.png` va en la pantalla de entrada, sobre fondo claro;
+  - `banamex_simbolo.png` es el ícono de la pestaña y lo que queda con la barra cerrada.
 
 `dashboard/.streamlit/config.toml` pone el tema de Streamlit: botones, entradas, barra lateral y
 colores de las gráficas. Streamlit lo lee junto a `dashboard/app.py`, con `streamlit run` o con
 `python -m basecards.portal`. `basecards.portal.tema` agrega el CSS y arma las piezas HTML que el
-tema no cubre (tarjetas, chips, insignias y navegación). Todo texto que llega de los datos pasa por
+tema no cubre (tarjetas, chips, insignias y el menú). Todo texto que llega de los datos pasa por
 `html.escape`. Para cambiar un color se tocan los dos archivos; `tests/portal/test_tema.py` revisa
 que coincidan.
 

@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from basecards.agentes.presentaciones.grafo import PresentacionesDependencies
 from basecards.portal import presentaciones as pres
 from basecards.portal.cliente import SesionExpirada
 from basecards.portal.sesion import Usuario
@@ -35,6 +36,7 @@ def servicio(tmp_path: Path) -> ServicioPresentaciones:
 def local(portal, servicio, monkeypatch):
     """Portal en modo local con el servicio de prueba."""
     monkeypatch.setenv("PORTAL_SIN_LOGIN", "1")
+    monkeypatch.setenv("PORTAL_REDACCION_PRUEBA", "1")  # sin LLM en las pruebas
     monkeypatch.setattr(pres, "servicio_local", lambda: servicio)
     del portal.secrets["auth"]
     return portal
@@ -42,7 +44,6 @@ def local(portal, servicio, monkeypatch):
 
 def _generar(at):
     at = at.run().switch_page(PAGINA).run()
-    at.radio[0].set_value("plantilla")
     at.button(key="FormSubmitter:generar-Generar").click()
     return at.run()
 
@@ -56,7 +57,7 @@ def test_sin_trabajos_invita_a_generar(local):
     at = local.run().switch_page(PAGINA).run()
     assert not at.exception
     assert at.title[0].value == "Documentos"
-    assert "Todavía no hay presentaciones" in at.info[0].value
+    assert "Aún no tienes documentos" in at.info[0].value
     assert any(o.startswith("seguimiento-cosechas ") for o in at.selectbox[0].options)
 
 
@@ -69,7 +70,7 @@ def test_generar_revisar_y_aprobar(local, servicio):
     assert "Texto de prueba" in html
     assert "0 discrepancias" in html
     assert [b.proto.label for b in at.get("download_button")] == ["Descargar .pptx (borrador)"]
-    assert any("Sin miniaturas" in c.value for c in at.caption)
+    assert any("vista previa no está disponible" in c.value for c in at.caption)
 
     at.text_area(key=next(k for k in _claves(at) if k.startswith("comentarios-"))).input("Ok")
     at.button(key="d-aprobar").click().run()
@@ -239,11 +240,12 @@ def test_pedir_una_skill_desde_el_portal(portal, tmp_path, monkeypatch):
         ejecutor=EjecutorInmediato(),
     )
     monkeypatch.setenv("PORTAL_SIN_LOGIN", "1")
+    monkeypatch.setenv("PORTAL_REDACCION_PRUEBA", "1")  # sin LLM en las pruebas
     monkeypatch.setattr(pres, "servicio_local", lambda: servicio)
     del portal.secrets["auth"]
     at = portal.run().switch_page(PAGINA).run()
 
-    assert [e.label for e in at.expander][:1] == ["Pedir una skill nueva"]
+    assert [tab.label for tab in at.tabs] == ["Generar documento", "Pedir una skill nueva"]
     entradas = [t for t in at.text_input if t.label == "Nombre de la skill"]
     entradas[0].input("reporte-comite")
     next(a for a in at.text_area if a.label == "Para qué la necesitas").input("Comité")
@@ -254,3 +256,71 @@ def test_pedir_una_skill_desde_el_portal(portal, tmp_path, monkeypatch):
     html = " ".join(h.proto.body for h in at.get("html"))
     assert "Espera al líder de riesgo" in html
     assert any("skill nueva" in str(m.value) for m in at.markdown)
+
+
+PNG_MINIMO = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+    "0000000d4944415478da63f8ffff3f0005fe02fea75be9d00000000049454e44ae426082"
+)
+
+
+def test_las_miniaturas_se_recogen_cuando_el_trabajo_ya_termino(portal, tmp_path, monkeypatch):
+    def con_miniaturas(modo):
+        deps = _dependencias_falsas(modo)
+
+        def miniaturas(origen, destino, **_kwargs):
+            carpeta = Path(destino)
+            carpeta.mkdir(parents=True, exist_ok=True)
+            rutas = []
+            for n in (1, 2):
+                ruta = carpeta / f"diapositiva-{n:02d}.png"
+                ruta.write_bytes(PNG_MINIMO)
+                rutas.append(ruta)
+            return rutas
+
+        return PresentacionesDependencies(**{**deps.__dict__, "documento_miniaturas": miniaturas})
+
+    servicio = ServicioPresentaciones(
+        raiz=tmp_path / "artefactos",
+        fabrica_dependencias=con_miniaturas,
+        ejecutor=EjecutorInmediato(),
+        sandbox_runner=object(),
+    )
+    monkeypatch.setenv("PORTAL_SIN_LOGIN", "1")
+    monkeypatch.setenv("PORTAL_REDACCION_PRUEBA", "1")  # sin LLM en las pruebas
+    monkeypatch.setattr(pres, "servicio_local", lambda: servicio)
+    del portal.secrets["auth"]
+
+    at = _generar(portal)
+    pendiente = [e for e in at.expander if e.label == "Miniaturas (2)"]
+    assert pendiente and pendiente[0].proto.expanded  # hay que decidir: se ven
+
+    at.button(key="d-aprobar").click().run()
+    publicado = [e for e in at.expander if e.label == "Miniaturas (2)"]
+    assert publicado and not publicado[0].proto.expanded  # ya terminó: recogidas
+
+
+def test_la_pagina_no_ofrece_texto_de_prueba_y_usa_el_llm(portal, servicio, monkeypatch):
+    pedidos = []
+
+    class Espia:
+        def skills(self):
+            return [{"nombre": "seguimiento-cosechas", "version": "1.1.0", "salidas": ["pptx"]}]
+
+        def listar(self):
+            return []
+
+        def crear(self, solicitud):
+            pedidos.append(solicitud)
+            return {"id": "x"}
+
+    monkeypatch.setenv("PORTAL_SIN_LOGIN", "1")
+    monkeypatch.delenv("PORTAL_REDACCION_PRUEBA", raising=False)
+    monkeypatch.setattr(pres, "backend_para", lambda usuario: Espia())
+    del portal.secrets["auth"]
+    at = portal.run().switch_page(PAGINA).run()
+
+    assert "Texto de prueba" not in " ".join(str(m.value) for m in at.markdown)
+    assert not [r for r in at.radio if r.label == "Redacción"]
+    at.button(key="FormSubmitter:generar-Generar").click().run()
+    assert pedidos and pedidos[0]["redaccion"] == "llm"

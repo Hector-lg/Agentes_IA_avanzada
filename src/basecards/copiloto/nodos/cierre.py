@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from basecards.copiloto.confianza import calcular_confianza, indice_de_cifras
-from basecards.copiloto.esquema import EsquemaError, validar_salida
+from basecards.copiloto.esquema import EsquemaError, validar_salida, validar_salida_conversacional
 from basecards.copiloto.estado import EstadoCopiloto
 from basecards.copiloto.nodos.reporte import error_memo
 from basecards.copiloto.nodos.triage import NodoEstado
@@ -28,6 +28,8 @@ def nodo_cierre(settings: Settings | None = None) -> NodoEstado:
     max_pasos = int(cfg.max_pasos_react)
 
     def _nodo(estado: EstadoCopiloto) -> dict[str, Any]:
+        if (estado.get("triage") or {}).get("tipo") == "exploracion_cubo":
+            return _cierre_exploracion(estado)
         salida = estado.get("salida")
         pasos = int(estado.get("pasos_usados") or 0)
         previa = bool(estado.get("requiere_revision_humana"))
@@ -92,6 +94,41 @@ def nodo_cierre(settings: Settings | None = None) -> NodoEstado:
         }
 
     return _nodo
+
+
+def _cierre_exploracion(estado: EstadoCopiloto) -> dict[str, Any]:
+    """Publica el texto del panorama. No recalcula confianza ni pide revisión.
+
+    La bandera que haya dejado Análisis (por ejemplo, evidencia vacía) no se
+    hereda: esta ruta no es un dictamen.
+    """
+    return {
+        "salida": _publicar_exploracion(estado.get("salida")),
+        "requiere_revision_humana": False,
+        "motivo_cierre": MOTIVO_OK,
+    }
+
+
+def _publicar_exploracion(salida: Any) -> dict[str, Any]:
+    if isinstance(salida, dict):
+        candidato = {k: v for k, v in salida.items() if k != "requiere_revision_humana"}
+        candidato.setdefault("tipo", "exploracion_cubo")
+        try:
+            return validar_salida_conversacional(candidato)
+        except EsquemaError:
+            texto = candidato.get("respuesta_texto")
+            if isinstance(texto, str) and texto.strip():
+                return validar_salida_conversacional(
+                    {"tipo": "exploracion_cubo", "respuesta_texto": texto.strip()}
+                )
+    return validar_salida_conversacional(
+        {
+            "tipo": "exploracion_cubo",
+            "respuesta_texto": (
+                "No pude resumir el cubo con la información que devolvió el análisis."
+            ),
+        }
+    )
 
 
 def _cierre_rechazado(

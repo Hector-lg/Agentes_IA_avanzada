@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from basecards.copiloto.esquema import EsquemaError, validar_salida
+from basecards.copiloto.esquema import (
+    EsquemaError,
+    interpretar_salida_conversacional,
+    validar_salida,
+    validar_salida_conversacional,
+)
 
 #: Reconstruido del Manual Anexo E.3 y del issue 09. El repo no trae el JSON del POC.
 EJEMPLO_POC = {
@@ -51,3 +56,23 @@ def test_esquema_rechaza_campo_extra() -> None:
     datos = {**EJEMPLO_POC, "titulo": "Memo de riesgo"}
     with pytest.raises(EsquemaError, match="E-COP-010"):
         validar_salida(datos)
+
+
+def test_contrato_ligero_no_exige_dictamen() -> None:
+    datos = {
+        "respuesta_texto": "El cubo tiene tres cortes.",
+        "datos_resumen": {"cortes": 3},
+    }
+    assert validar_salida_conversacional(datos)["respuesta_texto"].startswith("El cubo")
+    with pytest.raises(EsquemaError, match="E-COP-010"):
+        validar_salida(datos)
+
+
+def test_markdown_suelto_se_envuelve_sin_error_de_esquema() -> None:
+    datos = interpretar_salida_conversacional(
+        "Puedo orientar sobre riesgo sin consultar una cosecha.",
+        tipo="consulta_general_o_ayuda",
+    )
+    assert datos["tipo"] == "consulta_general_o_ayuda"
+    assert "cosecha" in datos["respuesta_texto"]
+    assert "nivel_riesgo" not in datos

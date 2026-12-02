@@ -1,0 +1,18 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["respuesta_texto"],
+  "properties": {
+    "tipo": {
+      "enum": ["exploracion_cubo", "consulta_general_o_ayuda"]
+    },
+    "respuesta_texto": {"type": "string", "minLength": 1},
+    "datos_resumen": {
+      "anyOf": [
+        {"type": "object"},
+        {"type": "array"},
+        {"type": "null"}
+      ]
+    }
+  }
+}

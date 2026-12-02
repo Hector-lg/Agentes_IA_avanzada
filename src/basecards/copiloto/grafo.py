@@ -1,8 +1,11 @@
 """Grafo completo del Copiloto: Triage, Análisis, Reporte y Cierre.
 
-``fuera_de_alcance`` sale por el texto fijo y no llama herramientas. El
-checkpointer se inyecta para que la API use Postgres. Las pruebas que no
-pausan compilan sin él; la pausa de revisión humana sí lo necesita.
+``fuera_de_alcance`` sale por el texto fijo y no llama herramientas.
+``consulta_general_o_ayuda`` responde en el nodo de ayuda, también sin
+herramientas y sin revisión humana. ``exploracion_cubo`` consulta el cubo
+y cierra con texto, sin el JSON de dictamen. El checkpointer se inyecta
+para que la API use Postgres. Las pruebas que no pausan compilan sin él;
+la pausa de revisión humana sí lo necesita.
 La identidad sigue en ``RunContext``, dentro de ``config``.
 """
 
@@ -19,6 +22,7 @@ from basecards.copiloto.nodos.cierre import nodo_cierre
 from basecards.copiloto.nodos.reporte import ReporteError, nodo_reporte
 from basecards.copiloto.nodos.triage import (
     LLMInvocable,
+    nodo_ayuda,
     nodo_fuera_de_alcance,
     nodo_triage,
     ruta_tras_triage,
@@ -34,13 +38,15 @@ def construir_grafo_copiloto(
     *,
     settings: Settings | None = None,
 ) -> CompiledStateGraph:
-    """Compila ``START → triage → analisis → reporte → cierre``.
+    """Compila el grafo del Copiloto a partir de Triage.
 
-    La rama ``fuera_de_alcance`` termina antes de Análisis. Si Reporte agota
-    sus dos intentos, el grafo no propaga ``ReporteError``: Cierre marca
-    revisión humana. En ese caso el grafo pausa en ``esperar_aprobacion``
-    (sin efectos) y ``entregar`` solo corre si la decisión fue aprobar.
-    ``entregar`` no publica archivos: eso lo consumen otros integrantes.
+    ``fuera_de_alcance`` y ``ayuda`` terminan antes de Análisis. El dictamen
+    sigue a Análisis, Reporte y Cierre. La exploración también consulta el
+    cubo, pero Cierre publica texto y no pide revisión humana. Si el Reporte
+    de un dictamen agota sus dos intentos, el grafo no propaga
+    ``ReporteError``: Cierre marca revisión humana. En ese caso el grafo
+    pausa en ``esperar_aprobacion`` (sin efectos) y ``entregar`` solo corre
+    si la decisión fue aprobar. ``entregar`` no publica archivos.
     """
     cfg = settings or obtener_settings()
     num_ctx = int(cfg.llm_num_ctx or 0)
@@ -55,6 +61,7 @@ def construir_grafo_copiloto(
     grafo = StateGraph(EstadoCopiloto)
     grafo.add_node("triage", nodo_triage(llm, num_ctx))
     grafo.add_node("fuera_de_alcance", nodo_fuera_de_alcance)
+    grafo.add_node("ayuda", nodo_ayuda(llm, num_ctx))
     grafo.add_node("analisis", analisis)
     grafo.add_node("reporte", reporte)
     grafo.add_node("cierre", nodo_cierre(cfg))
@@ -71,9 +78,14 @@ def construir_grafo_copiloto(
     grafo.add_conditional_edges(
         "triage",
         ruta_tras_triage,
-        {"fuera_de_alcance": "fuera_de_alcance", "analisis": "analisis"},
+        {
+            "fuera_de_alcance": "fuera_de_alcance",
+            "ayuda": "ayuda",
+            "analisis": "analisis",
+        },
     )
     grafo.add_edge("fuera_de_alcance", END)
+    grafo.add_edge("ayuda", END)
     grafo.add_edge("analisis", "reporte")
     grafo.add_edge("reporte", "cierre")
     grafo.add_conditional_edges(

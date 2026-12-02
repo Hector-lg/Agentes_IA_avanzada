@@ -12,10 +12,14 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from basecards.copiloto.esquema import EsquemaError, validar_salida
+from basecards.copiloto.esquema import (
+    EsquemaError,
+    interpretar_salida_conversacional,
+    validar_salida,
+)
 from basecards.copiloto.estado import EstadoCopiloto, contexto_de_negocio
 from basecards.copiloto.nodos.triage import LLMInvocable, NodoEstado
-from basecards.copiloto.prompts import PROMPT_REPORTE
+from basecards.copiloto.prompts import PROMPT_REPORTE, PROMPT_REPORTE_EXPLORACION
 from basecards.plataforma.llm import leer_tokens
 from basecards.presentaciones.marcadores import MarcadorError, contiene_cifras_literales, parsear
 
@@ -97,6 +101,82 @@ def error_memo(texto: Any) -> str | None:
     return None
 
 
+def _mensajes_exploracion(estado: EstadoCopiloto, feedback: str | None) -> list[Any]:
+    paquete = {
+        "pregunta": estado.get("entrada", ""),
+        "contexto": contexto_de_negocio(estado.get("contexto")),
+        "triage": estado.get("triage") or {},
+        "llamadas": estado.get("llamadas") or [],
+        "evidencia": estado.get("evidencia") or [],
+    }
+    solicitud = (
+        "Redacta el panorama del cubo en texto.\n"
+        f'<datos fuente="analisis">\n{json.dumps(paquete, ensure_ascii=False)}\n</datos>'
+    )
+    if feedback:
+        solicitud += (
+            f"\nLa respuesta anterior falló este control: {feedback}. "
+            "Reescríbela con respuesta_texto, sin nivel_riesgo ni accion_sugerida."
+        )
+    return [SystemMessage(content=PROMPT_REPORTE_EXPLORACION), HumanMessage(content=solicitud)]
+
+
+def _prosa_util(texto: str) -> str:
+    """Markdown suelto que sí se puede publicar. Un JSON fallido no se muestra."""
+    limpio = texto.strip()
+    if limpio.startswith("```"):
+        lineas = limpio.splitlines()
+        lineas = lineas[1:]
+        if lineas and lineas[-1].strip().startswith("```"):
+            lineas = lineas[:-1]
+        limpio = "\n".join(lineas).strip()
+    if not limpio or limpio[0] in "{[":
+        return ""
+    return limpio
+
+
+def _redactar_exploracion(
+    llm: LLMInvocable, num_ctx: int, estado: EstadoCopiloto
+) -> dict[str, Any]:
+    """JSON ligero o Markdown. Si se agotan los intentos, publica el texto que haya."""
+    feedback: str | None = None
+    ultimo = "salida vacía"
+    ultima_prosa = ""
+    for intento in range(MAX_INTENTOS):
+        try:
+            respuesta = llm.invoke(
+                _mensajes_exploracion(estado, feedback), options={"num_ctx": num_ctx}
+            )
+            prosa = _texto(_contenido(respuesta))
+            if prosa:
+                ultima_prosa = prosa
+            datos = interpretar_salida_conversacional(
+                _contenido(respuesta), tipo="exploracion_cubo"
+            )
+            actualizacion: dict[str, Any] = {
+                "salida": datos,
+                "requiere_revision_humana": False,
+            }
+            tokens = leer_tokens(respuesta)
+            if tokens is not None:
+                actualizacion["tokens_leidos"] = tokens
+            return actualizacion
+        except EsquemaError as exc:
+            ultimo = exc.mensaje
+        except Exception as exc:  # noqa: BLE001
+            ultimo = f"fallo controlado del LLM: {type(exc).__name__}: {exc}"
+        feedback = ultimo
+        if intento == MAX_INTENTOS - 1:
+            break
+    texto = _prosa_util(ultima_prosa) or (
+        "No alcancé a resumir el cubo. Puedes pedir los cortes o las cosechas disponibles."
+    )
+    return {
+        "salida": {"tipo": "exploracion_cubo", "respuesta_texto": texto},
+        "requiere_revision_humana": False,
+    }
+
+
 def _mensajes(estado: EstadoCopiloto, feedback: str | None) -> list[Any]:
     paquete = {
         "pregunta": estado.get("entrada", ""),
@@ -125,6 +205,8 @@ def nodo_reporte(llm: LLMInvocable, num_ctx: int) -> NodoEstado:
     """
 
     def _nodo(estado: EstadoCopiloto) -> dict[str, Any]:
+        if (estado.get("triage") or {}).get("tipo") == "exploracion_cubo":
+            return _redactar_exploracion(llm, num_ctx, estado)
         feedback: str | None = None
         ultimo = "salida vacía"
         for intento in range(MAX_INTENTOS):

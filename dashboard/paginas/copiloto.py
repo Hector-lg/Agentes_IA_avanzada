@@ -45,6 +45,27 @@ def llamar(funcion, *args, **kwargs):
     st.stop()
 
 
+_TIPOS_CONVERSACION = frozenset({"exploracion_cubo", "consulta_general_o_ayuda"})
+
+
+def _es_conversacional(salida: dict) -> bool:
+    """Exploración y ayuda se leen como texto, no como dictamen."""
+    texto = salida.get("respuesta_texto")
+    return (
+        salida.get("tipo") in _TIPOS_CONVERSACION and isinstance(texto, str) and bool(texto.strip())
+    )
+
+
+def _pintar_resumen(resumen: object) -> None:
+    """Muestra datos_resumen cuando el nodo lo incluyó."""
+    if resumen in (None, "", [], {}):
+        return
+    if isinstance(resumen, list) and all(isinstance(fila, dict) for fila in resumen):
+        st.dataframe(resumen, hide_index=True)
+        return
+    st.json(resumen)
+
+
 def _corte() -> str:
     cortes = estado.cortes_disponibles()
     return str(cortes[0]) if cortes else "sin corte"
@@ -140,6 +161,13 @@ else:
             st.markdown(tema.texto(salida.get("texto") or ""))
     elif detalle.get("estado") == "error":
         st.error(str(detalle.get("error") or "La corrida falló"), icon=":material/error:")
+    elif _es_conversacional(salida):
+        with st.chat_message("assistant"):
+            st.markdown(
+                tema.texto(salida.get("respuesta_texto") or ""),
+                unsafe_allow_html=False,
+            )
+            _pintar_resumen(salida.get("datos_resumen"))
     else:
         with st.chat_message("assistant"):
             st.caption("Triage · Análisis · Reporte · Cierre")

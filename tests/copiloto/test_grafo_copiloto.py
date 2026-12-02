@@ -34,6 +34,16 @@ class LLMFalso:
         sistema = getattr(messages[0], "content", "") if messages else ""
         if "nodo de triage" in sistema:
             return AIMessage(content=self.triage)
+        if "nodo de ayuda" in sistema:
+            return AIMessage(
+                content=json.dumps(
+                    {
+                        "respuesta_texto": "Puedo orientar sobre riesgo, rentabilidad y el cubo.",
+                        "datos_resumen": None,
+                    },
+                    ensure_ascii=False,
+                )
+            )
         if "nodo de reporte" in sistema:
             contenido = self.reporte(messages) if callable(self.reporte) else self.reporte
             return AIMessage(content=contenido)
@@ -125,6 +135,50 @@ def test_fuera_de_alcance_responde_texto_fijo_sin_herramientas(config, cubo, tmp
     assert final["llamadas"] == []
     assert len(llm.invocaciones) == 1
     assert llm.analisis == []
+
+
+def test_ayuda_termina_sin_llamadas_ni_revision(config, cubo, tmp_path) -> None:
+    llm = LLMFalso(_triage("consulta_general_o_ayuda"), [], _reporte_valido)
+    herramientas = herramientas_copiloto(cubo, ModeloFijo(), dir_workspaces=tmp_path)
+
+    final = _correr(llm, herramientas, config)
+
+    assert final["llamadas"] == []
+    assert final["requiere_revision_humana"] is False
+    assert final["salida"]["tipo"] == "consulta_general_o_ayuda"
+    assert "cubo" in final["salida"]["respuesta_texto"]
+    assert "nivel_riesgo" not in final["salida"]
+    assert "__interrupt__" not in final
+    assert llm.analisis == []
+
+
+def test_exploracion_consulta_el_cubo_y_cierra_en_texto(config, cubo, tmp_path) -> None:
+    def reporte(_messages) -> str:
+        return json.dumps(
+            {
+                "respuesta_texto": "El cubo cargado muestra la tasa del corte.",
+                "datos_resumen": {"herramienta": "cubo_consultar"},
+            },
+            ensure_ascii=False,
+        )
+
+    llm = LLMFalso(
+        json.dumps({"tipo": "exploracion_cubo", "cohortes": [], "filtros": {}}),
+        [_pide_consulta(), _cierra_analisis()],
+        reporte,
+    )
+    herramientas = herramientas_copiloto(cubo, ModeloFijo(), dir_workspaces=tmp_path)
+
+    final = _correr(llm, herramientas, config)
+    sistemas = [llamada[0].content for llamada in llm.invocaciones]
+
+    assert final["llamadas"][0]["herramienta"] == "cubo_consultar"
+    assert final["requiere_revision_humana"] is False
+    assert final["salida"]["respuesta_texto"] == "El cubo cargado muestra la tasa del corte."
+    assert final["salida"]["datos_resumen"] == {"herramienta": "cubo_consultar"}
+    assert "nivel_riesgo" not in final["salida"]
+    assert "__interrupt__" not in final
+    assert any("No exigas cosecha" in texto for texto in sistemas)
 
 
 def test_esquema_invalido_tras_dos_intentos_pide_revision(config, cubo, tmp_path) -> None:

@@ -9,7 +9,12 @@ from basecards.copiloto.confianza import (
     calcular_confianza,
     requiere_revision_humana,
 )
-from basecards.copiloto.esquema import EsquemaError, cargar_esquema_salida, validar_salida
+from basecards.copiloto.esquema import (
+    EsquemaError,
+    cargar_esquema_salida,
+    validar_salida,
+    validar_salida_conversacional,
+)
 from basecards.copiloto.estado import (
     EstadoCopiloto,
     contexto_de_negocio,
@@ -21,6 +26,7 @@ from basecards.copiloto.nodos import (
     ReporteError,
     TriageError,
     construir_tramo_triage,
+    nodo_ayuda,
     nodo_cierre,
     nodo_fuera_de_alcance,
     nodo_reporte,
@@ -41,6 +47,7 @@ __all__ = [
     "construir_tramo_triage",
     "contexto_de_negocio",
     "estado_inicial_copiloto",
+    "nodo_ayuda",
     "nodo_cierre",
     "nodo_fuera_de_alcance",
     "nodo_reporte",
@@ -48,4 +55,5 @@ __all__ = [
     "requiere_revision_humana",
     "ruta_tras_triage",
     "validar_salida",
+    "validar_salida_conversacional",
 ]

@@ -20,9 +20,7 @@ from basecards.portal.copiloto import (
 from tests.portal.test_portal import claims, portal  # noqa: F401 - fixture del portal
 
 PAGINA = "paginas/copiloto.py"
-TEXTO_FUERA = (
-    "Esta pregunta está fuera del alcance del Copiloto de Riesgo y Rentabilidad."
-)
+TEXTO_FUERA = "Esta pregunta está fuera del alcance del Copiloto de Riesgo y Rentabilidad."
 SALIDA = {
     "nivel_riesgo": "alto",
     "rentabilidad_esperada": "3.1%",
@@ -209,6 +207,22 @@ def test_pregunta_en_proceso_y_luego_el_resultado(portal, monkeypatch):
     assert exportar.proto.disabled
 
 
+def test_respuesta_conversacional_no_pide_revision_ni_evidencia(portal, monkeypatch):
+    salida = {
+        "tipo": "consulta_general_o_ayuda",
+        "respuesta_texto": "Puedo orientarte sobre riesgo y el cubo.",
+        "datos_resumen": {"temas": ["riesgo", "rentabilidad"]},
+        "requiere_revision_humana": True,
+    }
+    at = _abrir(portal, monkeypatch, Guion("listo", salida=salida))
+    assert not at.exception
+    texto = _todo(at)
+    assert "Puedo orientarte sobre riesgo y el cubo." in texto
+    assert "Sin evidencia" not in texto
+    assert "Requiere revisión humana" not in texto
+    assert "riesgo" in texto
+
+
 def test_fuera_de_alcance_no_muestra_la_tarjeta(portal, monkeypatch):
     at = _abrir(portal, monkeypatch, Guion("alcance"))
     assert not at.exception
@@ -316,7 +330,10 @@ def test_sin_evidencia_no_arma_kpis_ni_muestra_la_autoevaluacion():
 
     con_cifras = dict(SALIDA)
     assert ("Confianza", "0.5", "calculada por código") in kpis_de(con_cifras)
-    assert all("0.99" not in nombre for nombre, _tono in chips_de({"estado": "listo", "salida": con_cifras}))
+    assert all(
+        "0.99" not in nombre
+        for nombre, _tono in chips_de({"estado": "listo", "salida": con_cifras})
+    )
     assert ("Confianza baja", "durazno") in chips_de({"estado": "listo", "salida": con_cifras})
 
 

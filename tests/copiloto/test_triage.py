@@ -14,6 +14,7 @@ from basecards.copiloto.nodos.triage import (
     construir_tramo_triage,
     ruta_tras_triage,
 )
+from basecards.copiloto.prompts import PROMPT_TRIAGE
 
 
 @dataclass
@@ -94,6 +95,110 @@ def test_ruta_de_analisis(tipo: str) -> None:
 def test_ruta_desconocida_no_entra_a_analisis() -> None:
     assert ruta_tras_triage({"triage": {}}) == "fuera_de_alcance"
     assert ruta_tras_triage({}) == "fuera_de_alcance"
+
+
+def test_prompt_solo_rechaza_lo_ajeno_al_negocio() -> None:
+    assert "exploracion_cubo" in PROMPT_TRIAGE
+    assert "consulta_general_o_ayuda" in PROMPT_TRIAGE
+    assert "receta de cocina" in PROMPT_TRIAGE
+    assert "fuera_de_alcance solo cuando" in PROMPT_TRIAGE
+
+
+def test_exploracion_sin_filtros_llega_al_analisis() -> None:
+    llm = LLMFalso([json.dumps({"tipo": "exploracion_cubo"})])
+    visitas: list[dict] = []
+
+    def espia(estado):
+        visitas.append(estado["triage"])
+        return {}
+
+    construir_tramo_triage(llm, 8192, espia).invoke(
+        estado_inicial_copiloto("Dame un overview del cubo.", "run-exp")
+    )
+
+    assert visitas == [{"tipo": "exploracion_cubo", "cohortes": [], "filtros": {}}]
+    assert ruta_tras_triage({"triage": visitas[0]}) == "analisis"
+
+
+def test_concepto_clasificado_fuera_responde_como_ayuda() -> None:
+    llm = LLMFalso(
+        [
+            _json_triage("fuera_de_alcance"),
+            "Una cosecha agrupa cuentas por mes de origen. El MOB es la edad en meses.",
+        ]
+    )
+    visitas: list[dict] = []
+
+    def espia(estado):
+        visitas.append(estado)
+        return {}
+
+    resultado = construir_tramo_triage(llm, 8192, espia).invoke(
+        estado_inicial_copiloto("¿Qué es una cosecha y qué es el MOB?", "run-concepto")
+    )
+
+    assert visitas == []
+    assert resultado["triage"]["tipo"] == "consulta_general_o_ayuda"
+    assert resultado["salida"]["tipo"] == "consulta_general_o_ayuda"
+    assert "MOB" in resultado["salida"]["respuesta_texto"]
+    assert resultado["salida"].get("texto") != TEXTO_FUERA_DE_ALCANCE
+
+
+def test_panorama_clasificado_fuera_entra_al_analisis() -> None:
+    llm = LLMFalso([_json_triage("fuera_de_alcance")])
+    visitas: list[str] = []
+
+    def espia(estado):
+        visitas.append(estado["triage"]["tipo"])
+        return {}
+
+    construir_tramo_triage(llm, 8192, espia).invoke(
+        estado_inicial_copiloto("Dame un overview del cubo.", "run-panorama")
+    )
+
+    assert visitas == ["exploracion_cubo"]
+
+
+def test_receta_sigue_fuera_de_alcance() -> None:
+    llm = LLMFalso([_json_triage("fuera_de_alcance")])
+    visitas: list[dict] = []
+
+    def espia(estado):
+        visitas.append(estado)
+        return {}
+
+    resultado = construir_tramo_triage(llm, 8192, espia).invoke(
+        estado_inicial_copiloto("Dame una receta de mole.", "run-receta")
+    )
+
+    assert visitas == []
+    assert resultado["salida"]["tipo"] == "fuera_de_alcance"
+    assert resultado["salida"]["texto"] == TEXTO_FUERA_DE_ALCANCE
+
+
+def test_ayuda_responde_sin_entrar_al_analisis() -> None:
+    llm = LLMFalso(
+        [
+            _json_triage("consulta_general_o_ayuda"),
+            "Puedo explicarte la tasa NCL y cómo pedir un panorama del cubo.",
+        ]
+    )
+    visitas: list[dict] = []
+
+    def espia(estado):
+        visitas.append(estado)
+        return {}
+
+    resultado = construir_tramo_triage(llm, 8192, espia).invoke(
+        estado_inicial_copiloto("¿Qué puedes hacer?", "run-ayuda")
+    )
+
+    assert visitas == []
+    assert resultado["requiere_revision_humana"] is False
+    assert resultado["salida"]["tipo"] == "consulta_general_o_ayuda"
+    assert "panorama del cubo" in resultado["salida"]["respuesta_texto"]
+    assert "nivel_riesgo" not in resultado["salida"]
+    assert ruta_tras_triage({"triage": {"tipo": "consulta_general_o_ayuda"}}) == "ayuda"
 
 
 def test_triage_pide_reescribir_si_el_json_no_cumple() -> None:

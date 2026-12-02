@@ -98,6 +98,33 @@ def test_memo_con_marcador_pasa_al_primer_intento() -> None:
     assert "requiere_revision_humana" not in resultado
 
 
+def test_exploracion_acepta_markdown_y_no_pide_revision() -> None:
+    estado = _estado()
+    estado["triage"] = {"tipo": "exploracion_cubo", "cohortes": [], "filtros": {}}
+    llm = LLMFalso(["El cubo tiene varias cosechas y no pide un dictamen."])
+
+    resultado = nodo_reporte(llm, 8192)(estado)
+
+    assert resultado["requiere_revision_humana"] is False
+    assert "cosechas" in resultado["salida"]["respuesta_texto"]
+    assert resultado["salida"]["tipo"] == "exploracion_cubo"
+    assert "nivel_riesgo" not in resultado["salida"]
+    assert "exploracion_cubo" in llm.llamadas[0]["messages"][0].content
+
+
+def test_exploracion_con_json_de_dictamen_publica_respaldo() -> None:
+    estado = _estado()
+    estado["triage"] = {"tipo": "exploracion_cubo", "cohortes": [], "filtros": {}}
+    llm = LLMFalso([_salida("La tasa es 2.34%."), _salida("El saldo es 1000.")])
+
+    resultado = nodo_reporte(llm, 8192)(estado)
+
+    assert resultado["requiere_revision_humana"] is False
+    assert "No alcancé a resumir el cubo" in resultado["salida"]["respuesta_texto"]
+    assert "nivel_riesgo" not in resultado["salida"]
+    assert len(llm.llamadas) == 2
+
+
 def test_esquema_invalido_tambien_pide_reescribir() -> None:
     llm = LLMFalso(
         [

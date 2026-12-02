@@ -49,6 +49,13 @@ Cuando termines, responde únicamente con este JSON, en español de México:
 Cada elemento de evidencia lleva el llamada_id que devolvió la herramienta de donde salió el dato.
 Sin llamada no es evidencia. Tienes como máximo {max_pasos} rondas de herramientas."""
 
+_ANEXO_EXPLORACION = """
+Esta pregunta es exploracion_cubo. Empieza con cubo_describir_corte o con un SELECT \
+descriptivo agregado (cosechas distintas, conteos, cortes). No exigas cosecha, \
+estrategia, canal, producto ni MOB: el analista pidió un panorama, no un dictamen. \
+No llames recommend_action salvo que lo pida.
+"""
+
 
 def validar_evidencia(salida: dict[str, Any], estado: EstadoReAct) -> ResultadoValidacion:
     """Validador de cierre: cada evidencia cita una llamada real; sin evidencia, revisión humana."""
@@ -104,9 +111,13 @@ def nodo_analisis(
     max_pasos = (settings or obtener_settings()).max_pasos_react
 
     def analisis(estado: Mapping[str, Any], config: RunnableConfig) -> dict[str, Any]:
+        prompt = PROMPT_ANALISIS.format(max_pasos=max_pasos)
+        triage = estado.get("triage")
+        if isinstance(triage, dict) and triage.get("tipo") == "exploracion_cubo":
+            prompt += _ANEXO_EXPLORACION
         mensajes = [
-            SystemMessage(content=PROMPT_ANALISIS.format(max_pasos=max_pasos)),
-            HumanMessage(content=_entrada(str(estado.get("entrada") or ""), estado.get("triage"))),
+            SystemMessage(content=prompt),
+            HumanMessage(content=_entrada(str(estado.get("entrada") or ""), triage)),
         ]
         final = loop.invoke(estado_inicial(mensajes), config=config)
         llamadas = list(final.get("llamadas") or [])

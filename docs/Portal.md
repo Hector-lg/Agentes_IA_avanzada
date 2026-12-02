@@ -85,9 +85,10 @@ permite `/oauth2callback` como regreso después de cerrar sesión (`post.logout.
 ### Pantallas de entrada
 
 La entrada al portal (Entrar, "Tu sesión terminó" y el aviso de login sin configurar) y la página de
-login de Keycloak tienen el mismo diseño, el de la App Banamex: fondo blanco, logo arriba, el nombre
-del portal, campos con línea inferior, botón rojo en píldora y el símbolo grande en la esquina
-inferior derecha. La del portal está en `basecards.portal.tema.entrada`; la de Keycloak es el tema
+login de Keycloak tienen el mismo diseño, pensado para escritorio: una tarjeta blanca con un panel
+azul a la izquierda (logo en blanco, mensaje y el símbolo de Banamex de marca de agua) y, a la
+derecha, el nombre del portal, los campos con línea inferior y el botón rojo en píldora. En el
+celular el panel se oculta y queda el formulario con el logo a color. La del portal está en `basecards.portal.tema.entrada`; la de Keycloak es el tema
 `basecards` (`infra/keycloak/themes/basecards/login`), que el realm usa como `loginTheme` y Compose
 monta en `/opt/keycloak/themes`. Ese tema hereda las plantillas de `keycloak`, cambia solo los
 estilos y pone los textos en español (`defaultLocale` `es`). En modo desarrollo Keycloak no cachea

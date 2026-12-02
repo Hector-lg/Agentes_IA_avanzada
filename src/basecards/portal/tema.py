@@ -9,7 +9,8 @@ Todo texto que llega de los datos pasa por `html.escape`.
 from __future__ import annotations
 
 import base64
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from functools import cache
 from html import escape
 from pathlib import Path
@@ -198,32 +199,58 @@ h1, h2, h3 {{ color: {TINTA}; letter-spacing: -0.01em; }}
 
 RECURSOS = Path(__file__).resolve().parents[3] / "dashboard" / "recursos"
 
-# Pantalla de entrada (Entrar, sesión vencida, login sin configurar): fondo blanco como la App
-# Banamex, logo arriba, el nombre del portal, campos y botón en una columna angosta y el símbolo
-# grande en la esquina inferior derecha. La misma composición tiene el login de Keycloak
-# (tema `basecards` en infra/keycloak/themes).
+# Pantalla de entrada (Entrar, sesión vencida, login sin configurar), pensada para escritorio: una
+# tarjeta blanca con un panel azul a la izquierda (logo en blanco, mensaje y el símbolo de marca de
+# agua) y el título y el botón a la derecha. En el celular el panel se oculta y queda la columna del
+# botón con el logo a color. El login de Keycloak tiene la misma composición (tema `basecards` en
+# infra/keycloak/themes).
 CSS_ENTRADA = f"""
-[data-testid="stApp"], [data-testid="stHeader"] {{ background: #fff; }}
-[data-testid="stApp"]::after {{
-  content: ""; position: fixed; right: -70px; bottom: -80px; width: 420px; height: 408px;
-  background: var(--bc-simbolo) no-repeat center / contain; pointer-events: none; z-index: 0;
+[data-testid="stHeader"] {{ background: transparent; }}
+[data-testid="stApp"] [data-testid="stMainBlockContainer"] {{ max-width: 1040px; padding-top: 8vh; }}
+.st-key-bc-entrada-tarjeta {{
+  background: #fff; border-radius: 24px; padding: 14px;
+  box-shadow: 0 18px 50px rgba(0, 55, 70, 0.12);
 }}
-[data-testid="stApp"] [data-testid="stMainBlockContainer"] {{
-  max-width: 460px; padding-top: 14vh; position: relative; z-index: 1;
+.st-key-bc-entrada-tarjeta [data-testid="stHorizontalBlock"] {{ gap: 0; align-items: stretch; }}
+.st-key-bc-entrada-tarjeta [data-testid="stColumn"]:last-child {{
+  padding: 56px 52px 32px; align-self: center;
 }}
-.bc-entrada img {{ height: 44px; width: auto; display: block; margin-bottom: 18px; }}
+.bc-entrada-panel {{
+  position: relative; overflow: hidden; box-sizing: border-box; min-height: 560px; height: 100%;
+  border-radius: 16px; padding: 44px 40px; color: #fff;
+  background: linear-gradient(160deg, {TINTA} 0%, #0B4757 100%);
+}}
+.bc-entrada-panel::after {{
+  content: ""; position: absolute; right: -90px; bottom: -90px; width: 380px; height: 370px;
+  background: var(--bc-simbolo) no-repeat center / contain; opacity: 0.12; pointer-events: none;
+}}
+.bc-entrada-panel img {{ height: 36px; width: auto; display: block; }}
+.bc-entrada-panel h2 {{
+  color: #fff !important; font-size: 2rem; font-weight: 600; line-height: 1.25;
+  margin: 72px 0 16px; padding: 0; max-width: 380px;
+}}
+.bc-entrada-panel p {{ color: #CFE3E8; font-size: 1rem; line-height: 1.55; max-width: 360px; }}
+.bc-entrada .bc-solo-movil {{ display: none; height: 40px; width: auto; margin-bottom: 20px; }}
 .bc-entrada h1 {{
   font-size: 1.7rem !important; font-weight: 700; color: {TINTA} !important; margin: 0; padding: 0;
 }}
 .bc-entrada .bc-entrada-ceja {{ color: {SUAVE}; font-size: 0.95rem; margin: 4px 0 28px; }}
 .bc-entrada p {{ color: {TEXTO}; font-size: 1rem; line-height: 1.5; }}
 .st-key-bc-entrada-boton button {{ min-height: 48px; font-weight: 700; }}
-.bc-entrada-pie {{ color: {SUAVE}; font-size: 0.8rem; margin-top: 28px; }}
-@media (max-width: 640px) {{
-  [data-testid="stApp"]::after {{ width: 260px; height: 252px; right: -60px; bottom: -60px; }}
-  [data-testid="stApp"] [data-testid="stMainBlockContainer"] {{ padding-top: 8vh; }}
+.bc-entrada-pie {{ color: {SUAVE}; font-size: 0.8rem; margin-top: 40px; }}
+@media (max-width: 760px) {{
+  [data-testid="stApp"] [data-testid="stMainBlockContainer"] {{ padding-top: 4vh; }}
+  .st-key-bc-entrada-tarjeta [data-testid="stColumn"]:first-child {{ display: none; }}
+  .st-key-bc-entrada-tarjeta [data-testid="stColumn"]:last-child {{ padding: 32px 22px 20px; }}
+  .bc-entrada .bc-solo-movil {{ display: block; }}
 }}
 """
+
+PANEL_TITULO = "Analítica y agentes para el portafolio de tarjetas"
+PANEL_TEXTO = (
+    "Curvas de cosecha, hallazgos del corte, tickets y documentos que se verifican contra el "
+    "cálculo antes de publicarse."
+)
 
 
 @cache
@@ -232,25 +259,37 @@ def _data_uri(nombre: str) -> str:
     return f"data:image/png;base64,{datos}"
 
 
+@contextmanager
 def entrada(
     titulo: str, texto_entrada: str, ceja: str = "Agentes de analítica · Data Science Cards"
-) -> None:
-    """Encabezado de la pantalla de entrada con el diseño de la App Banamex."""
-    simbolo = _data_uri("banamex_simbolo_grande.png")
+) -> Iterator[None]:
+    """Tarjeta de la pantalla de entrada. Lo que va dentro del `with` (botón, aviso) queda en la
+    columna derecha, debajo del título."""
     st.html(
         f"<style>{CSS_ENTRADA}"
-        f'[data-testid="stApp"] {{ --bc-simbolo: url("{simbolo}"); }}</style>'
-        f'<div class="bc-entrada"><img src="{_data_uri("banamex_logo.png")}" alt="Banamex">'
-        f'<h1>{texto(titulo)}</h1><div class="bc-entrada-ceja">{texto(ceja)}</div>'
-        f"<p>{texto(texto_entrada)}</p></div>"
+        f'[data-testid="stApp"] {{ --bc-simbolo: url("{_data_uri("banamex_simbolo_grande_blanco.png")}"); }}'
+        "</style>"
     )
-
-
-def pie_entrada() -> None:
-    st.html(
-        '<div class="bc-entrada-pie">Uso interno de la plataforma Base Cards. Si no tienes '
-        "usuario, pídelo a quien la administra.</div>"
-    )
+    with st.container(key="bc-entrada-tarjeta"):
+        panel, formulario = st.columns([1.05, 1])
+        with panel:
+            st.html(
+                f'<div class="bc-entrada-panel">'
+                f'<img src="{_data_uri("banamex_logo_blanco.png")}" alt="Banamex">'
+                f"<h2>{texto(PANEL_TITULO)}</h2><p>{texto(PANEL_TEXTO)}</p></div>"
+            )
+        with formulario:
+            st.html(
+                f'<div class="bc-entrada">'
+                f'<img class="bc-solo-movil" src="{_data_uri("banamex_logo.png")}" alt="Banamex">'
+                f'<h1>{texto(titulo)}</h1><div class="bc-entrada-ceja">{texto(ceja)}</div>'
+                f"<p>{texto(texto_entrada)}</p></div>"
+            )
+            yield
+            st.html(
+                '<div class="bc-entrada-pie">Uso interno de la plataforma Base Cards. Si no '
+                "tienes usuario, pídelo a quien la administra.</div>"
+            )
 
 
 def aplicar() -> None:

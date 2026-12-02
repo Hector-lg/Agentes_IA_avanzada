@@ -43,43 +43,45 @@ def login_configurado() -> bool:
 
 
 def entrar() -> None:
-    tema.entrada(
-        "Base Cards",
+    with tema.entrada(
+        "Entra a Base Cards",
         "Portal de analítica y agentes sobre el cubo Base Cards. Entra con tu usuario de la "
         "plataforma.",
-    )
-    if st.button(
-        "Entrar", type="primary", icon=":material/login:", key="bc-entrada-boton", width="stretch"
     ):
-        st.login()
-    tema.pie_entrada()
+        if st.button(
+            "Entrar",
+            type="primary",
+            icon=":material/login:",
+            key="bc-entrada-boton",
+            width="stretch",
+        ):
+            st.login()
 
 
 def configurar_login() -> None:
-    tema.entrada("Base Cards", "El portal todavía no puede pedir tu usuario.")
-    st.error(
-        "El login no está configurado. Arranca el portal con `python -m basecards.portal`, que "
-        "toma `OIDC_CLIENT_SECRET` y `STREAMLIT_COOKIE_SECRET` del `.env`. Para probarlo solo en "
-        "tu máquina, sin Keycloak, usa `PORTAL_SIN_LOGIN=1`.",
-        icon=":material/lock:",
-    )
+    with tema.entrada("Base Cards", "El portal todavía no puede pedir tu usuario."):
+        st.error(
+            "El login no está configurado. Arranca el portal con `python -m basecards.portal`, "
+            "que toma `OIDC_CLIENT_SECRET` y `STREAMLIT_COOKIE_SECRET` del `.env`. Para probarlo "
+            "solo en tu máquina, sin Keycloak, usa `PORTAL_SIN_LOGIN=1`.",
+            icon=":material/lock:",
+        )
 
 
 def sesion_vencida() -> None:
-    tema.entrada(
+    with tema.entrada(
         "Tu sesión terminó",
         "La sesión dura una jornada de trabajo. Entra otra vez con tu usuario; los documentos y "
         "trabajos que dejaste siguen en el servidor.",
-    )
-    if st.button(
-        "Entrar de nuevo",
-        type="primary",
-        icon=":material/login:",
-        key="bc-entrada-boton",
-        width="stretch",
     ):
-        st.logout()
-    tema.pie_entrada()
+        if st.button(
+            "Entrar de nuevo",
+            type="primary",
+            icon=":material/login:",
+            key="bc-entrada-boton",
+            width="stretch",
+        ):
+            st.logout()
 
 
 def sin_acceso() -> None:

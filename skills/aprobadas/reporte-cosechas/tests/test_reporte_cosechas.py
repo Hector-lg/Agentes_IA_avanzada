@@ -47,7 +47,10 @@ def test_tasas_como_razon_de_sumas(cubo: Path) -> None:
     assert m["{{m.tasa_over30.202401.MOB1|pct2}}"] == pytest.approx(0.1)
 
 
-def test_sale_en_word_con_su_pdf() -> None:
-    texto = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-    assert "salidas: [docx, pdf]" in texto
-    assert not (SKILL / "template.pptx").exists()
+def test_formato_declarado_coincide_con_metadata() -> None:
+    import json
+
+    from basecards.herramientas.skills import skill_formato_principal
+
+    metadata = json.loads((SKILL / "metadata.json").read_text(encoding="utf-8"))
+    assert metadata["salidas"][0] == skill_formato_principal(SKILL)

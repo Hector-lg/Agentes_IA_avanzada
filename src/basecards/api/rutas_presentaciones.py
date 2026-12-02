@@ -11,6 +11,7 @@ elige. Generar con el LLM exige además que la ventana del LLM esté verificada
     GET  /presentaciones/{id}/archivo           .pptx (?formato=pdf o ?formato=ejemplo)
     GET  /presentaciones/{id}/miniaturas/{n}    PNG de la diapositiva n (desde 0)
     POST /presentaciones/{id}/decision          aprobar, solicitar_cambios o rechazar
+    POST /presentaciones/skills                 pedir una skill nueva desde una aprobada
 
 La decisión vive aquí y no en ``POST /aprobaciones/{id}`` (issue 13, plataforma
 común): esa ruta genérica puede delegar en esta cuando exista la cola.
@@ -59,6 +60,28 @@ class SolicitudPresentacion(BaseModel):
     mob_min: int = Field(ge=0, le=60)
     mob_max: int = Field(ge=0, le=60)
     redaccion: Literal["llm", "plantilla"] = "llm"
+
+
+class SolicitudSkill(BaseModel):
+    """Pedir una skill nueva a partir de una aprobada. La identidad la pone el JWT."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    base: str = Field(min_length=2, max_length=64)
+    nombre: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,63}$")
+    motivo: str = Field(min_length=3, max_length=1000)
+    formato: Literal["pptx", "docx"] | None = None
+    cohorte: str = Field(default="todas", pattern=r"^(?:\d{6}|todas)$")
+    corte: str | None = Field(default=None, pattern=r"^\d{6}$")
+    mob_min: int = Field(default=0, ge=0, le=60)
+    mob_max: int = Field(default=12, ge=0, le=60)
+    redaccion: Literal["llm", "plantilla"] = "llm"
+
+
+def _exigir_llm(request: Request, redaccion: str) -> None:
+    if redaccion == "llm" and not getattr(request.app.state, "agentes_disponibles", False):
+        motivo = getattr(request.app.state, "motivo_agentes", "") or "El LLM no está disponible."
+        raise HTTPException(status_code=503, detail=motivo)
 
 
 class Decision(BaseModel):
@@ -175,6 +198,24 @@ def crear(
             mob_min=cuerpo.mob_min,
             mob_max=cuerpo.mob_max,
             redaccion=cuerpo.redaccion,
+        )
+    except ServicioError as exc:
+        raise _http(exc) from exc
+    return vista(trabajo)
+
+
+@router.post("/skills", status_code=status.HTTP_202_ACCEPTED)
+def solicitar_skill(
+    cuerpo: SolicitudSkill,
+    request: Request,
+    contexto: Contexto,
+    servicio: Servicio,
+) -> dict[str, Any]:
+    """Crea el borrador de la skill pedida y lanza su aprobación (``lider_riesgo``)."""
+    _exigir_llm(request, cuerpo.redaccion)
+    try:
+        trabajo = servicio.solicitar_skill(
+            identidad_de(contexto), **cuerpo.model_dump(exclude_none=False)
         )
     except ServicioError as exc:
         raise _http(exc) from exc

@@ -119,3 +119,39 @@ def test_cuerpo_invalido_es_422(fabrica, firmar, servicio) -> None:
             "/presentaciones", json={**SOLICITUD, "cohorte": "24"}, headers=_cabecera(firmar)
         )
     assert respuesta.status_code == 422
+
+
+def test_pedir_skill_nueva(fabrica, firmar, tmp_path) -> None:
+    import shutil
+
+    catalogo = tmp_path / "skills"
+    shutil.copytree(
+        Path(__file__).resolve().parents[2] / "skills" / "aprobadas" / "seguimiento-cosechas",
+        catalogo / "aprobadas" / "seguimiento-cosechas",
+    )
+    servicio = ServicioPresentaciones(
+        raiz=tmp_path / "artefactos",
+        raiz_skills_dir=catalogo,
+        fabrica_dependencias=_dependencias_falsas,
+        ejecutor=EjecutorInmediato(),
+    )
+    cuerpo = {
+        "base": "seguimiento-cosechas",
+        "nombre": "reporte-comite",
+        "motivo": "Comité de riesgo",
+        "formato": "docx",
+        "redaccion": "plantilla",
+    }
+    with fabrica(presentaciones=servicio) as http:
+        creado = http.post("/presentaciones/skills", json=cuerpo, headers=_cabecera(firmar))
+        repetido = http.post("/presentaciones/skills", json=cuerpo, headers=_cabecera(firmar))
+        invalido = http.post(
+            "/presentaciones/skills",
+            json={**cuerpo, "nombre": "Mal Nombre"},
+            headers=_cabecera(firmar),
+        )
+
+    assert creado.status_code == 202
+    assert creado.json()["skill"] == "reporte-comite"
+    assert repetido.status_code == 409
+    assert invalido.status_code == 422

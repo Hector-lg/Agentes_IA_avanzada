@@ -98,6 +98,41 @@ if "analista" in usuario.roles:
             st.session_state["trabajo"] = creado["id"]
             st.toast("Presentación en proceso.", icon=":material/hourglass_top:")
 
+    # Cerrado por defecto: pedir una skill es poco frecuente y no debe estorbar a generar.
+    with st.expander("Pedir una skill nueva"):
+        st.caption(
+            "Parte de una skill aprobada. Un líder de riesgo revisa el borrador y el documento "
+            "de ejemplo antes de aprobarla; después se genera tu documento."
+        )
+        with st.form("pedir_skill", border=False):
+            base = st.selectbox("Basada en", list(versiones), format_func=versiones.get)
+            nueva = st.text_input("Nombre de la skill", placeholder="ej. reporte-riesgo-trimestral")
+            formato = st.radio(
+                "Formato",
+                ["pptx", "docx"],
+                format_func={"pptx": "Presentación", "docx": "Reporte Word"}.get,
+                horizontal=True,
+            )
+            motivo = st.text_area("Para qué la necesitas", max_chars=1000)
+            if st.form_submit_button("Pedir aprobación", icon=":material/add_task:"):
+                defecto_base = DEFAULTS.get(
+                    base or "", {"cohorte": "todas", "mob_min": 0, "mob_max": 12}
+                )
+                pedido = llamar(
+                    backend.solicitar_skill,
+                    {
+                        "base": base,
+                        "nombre": nueva.strip().lower().replace(" ", "-"),
+                        "motivo": motivo.strip(),
+                        "formato": formato,
+                        "corte": cortes[0],
+                        "redaccion": "plantilla" if sesion.sin_login() else "llm",
+                        **defecto_base,
+                    },
+                )
+                st.session_state["trabajo"] = pedido["id"]
+                st.toast("Skill enviada a aprobación.", icon=":material/add_task:")
+
 # --- Trabajos ----------------------------------------------------------------------------
 st.subheader("Trabajos")
 trabajos = llamar(backend.listar)
@@ -216,8 +251,12 @@ elif trabajo["estado"] == "aprobacion_publicacion":
 pendiente = trabajo.get("pendiente") or {}
 if trabajo["estado"] == "aprobacion_skill":
     st.subheader("Skill propuesta")
+    base_pedida = (pendiente.get("diff") or {}).get("base")
     st.markdown(
-        f"**{pendiente.get('skill')}** {pendiente.get('version_actual') or '—'} → "
+        f"**{pendiente.get('skill')}** {pendiente.get('version_propuesta') or ''}, skill nueva "
+        f"basada en **{base_pedida}**"
+        if base_pedida
+        else f"**{pendiente.get('skill')}** {pendiente.get('version_actual') or '—'} → "
         f"**{pendiente.get('version_propuesta') or '—'}** (cambio {pendiente.get('cambio') or '—'})"
     )
     st.caption(
@@ -226,8 +265,11 @@ if trabajo["estado"] == "aprobacion_skill":
     )
     if not puede_decidir(trabajo, usuario):
         st.info(
-            "El paquete trae campos o categorías que la skill no conocía. Un líder de riesgo "
-            "revisa el diff y el deck de ejemplo; si la aprueba, la presentación sigue sola.",
+            "Pediste esta skill. Un líder de riesgo revisa el borrador y el documento de "
+            "ejemplo; si la aprueba, tu documento se genera solo."
+            if base_pedida
+            else "El paquete trae campos o categorías que la skill no conocía. Un líder de "
+            "riesgo revisa el diff y el deck de ejemplo; si la aprueba, la presentación sigue sola.",
             icon=":material/gavel:",
         )
     deck = pendiente.get("deck_ejemplo") or {}

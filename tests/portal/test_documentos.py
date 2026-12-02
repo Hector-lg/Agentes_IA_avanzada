@@ -219,3 +219,38 @@ def test_selector_y_descarga_segun_el_formato():
     )
     assert pres.extension("a_borrador.docx") == ".docx"
     assert pres.extension(None) == ".pptx"
+
+
+def test_pedir_una_skill_desde_el_portal(portal, tmp_path, monkeypatch):
+    import shutil
+
+    from tests.presentaciones.test_proponer_skill import Herramientas
+
+    catalogo = tmp_path / "skills"
+    shutil.copytree(
+        Path(__file__).resolve().parents[2] / "skills" / "aprobadas" / "seguimiento-cosechas",
+        catalogo / "aprobadas" / "seguimiento-cosechas",
+    )
+    herramientas = Herramientas(tmp_path / "h", novedades=False)
+    servicio = ServicioPresentaciones(
+        raiz=tmp_path / "artefactos",
+        raiz_skills_dir=catalogo,
+        fabrica_dependencias=lambda _modo: herramientas.dependencias(),
+        ejecutor=EjecutorInmediato(),
+    )
+    monkeypatch.setenv("PORTAL_SIN_LOGIN", "1")
+    monkeypatch.setattr(pres, "servicio_local", lambda: servicio)
+    del portal.secrets["auth"]
+    at = portal.run().switch_page(PAGINA).run()
+
+    assert [e.label for e in at.expander][:1] == ["Pedir una skill nueva"]
+    entradas = [t for t in at.text_input if t.label == "Nombre de la skill"]
+    entradas[0].input("reporte-comite")
+    next(a for a in at.text_area if a.label == "Para qué la necesitas").input("Comité")
+    next(r for r in at.radio if r.label == "Formato").set_value("docx")
+    at.button(key="FormSubmitter:pedir_skill-Pedir aprobación").click().run()
+
+    assert not at.exception
+    html = " ".join(h.proto.body for h in at.get("html"))
+    assert "Espera al líder de riesgo" in html
+    assert any("skill nueva" in str(m.value) for m in at.markdown)

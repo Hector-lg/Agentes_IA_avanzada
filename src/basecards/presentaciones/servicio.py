@@ -44,7 +44,9 @@ from basecards.herramientas.pptx_ensamblar import pptx_ensamblar
 from basecards.herramientas.sandbox import runner_desde_entorno
 from basecards.herramientas.skills import (
     ResumenSkill,
+    SkillError,
     raiz_skills,
+    skill_derivar,
     skill_descartar_borrador,
     skill_formato_principal,
     skill_probar,
@@ -313,9 +315,11 @@ class ServicioPresentaciones:
         ejecutor: Executor | None = None,
         num_ctx: int | None = None,
         registrador_auditoria: Callable[[Mapping[str, Any]], Any] | None = None,
+        derivar_skill: Callable[..., Any] | None = None,
     ) -> None:
         self.raiz = raiz_artefactos(raiz)
         self.raiz_skills = raiz_skills(Path(raiz_skills_dir) if raiz_skills_dir else None)
+        self._derivar = derivar_skill or partial(skill_derivar, raiz=self.raiz_skills)
         self.sandbox_runner = (
             sandbox_runner if sandbox_runner is not None else runner_desde_entorno(self.raiz)
         )
@@ -429,7 +433,100 @@ class ServicioPresentaciones:
         disponible = {s.nombre: s for s in self.skills()}
         if skill not in disponible:
             raise ServicioError("E-PRE-003", f"skill '{skill}' no disponible", estado_http=404)
+        return self._lanzar(
+            quien,
+            skill=skill,
+            entrada_skill={"ruta": disponible[skill].ruta, "origen": "aprobadas"},
+            cohorte=cohorte,
+            corte=corte,
+            mob_min=mob_min,
+            mob_max=mob_max,
+            redaccion=redaccion,
+        )
 
+    def solicitar_skill(
+        self,
+        quien: Identidad,
+        *,
+        base: str,
+        nombre: str,
+        motivo: str,
+        formato: Literal["pptx", "docx"] | None = None,
+        cohorte: str = "todas",
+        corte: str | None = None,
+        mob_min: int = 0,
+        mob_max: int = 12,
+        redaccion: Redaccion = "llm",
+    ) -> Trabajo:
+        """Pide una skill nueva a partir de una aprobada y la manda a aprobar.
+
+        Crea el borrador con ``skill_derivar`` y corre el flujo de siempre con él: pruebas,
+        deck de ejemplo, aprobación del ``lider_riesgo`` (S-09) y, si la aprueba, promoción y
+        el documento con la skill nueva, que vuelve al analista para publicarlo.
+        """
+        if not quien.tiene("analista"):
+            raise ServicioError(
+                "E-AUT-001", "pedir una skill requiere el rol analista", estado_http=403
+            )
+        self._validar_parametros(cohorte, corte, mob_min, mob_max, redaccion)
+        if base not in {s.nombre for s in self.skills()}:
+            raise ServicioError("E-PRE-003", f"skill '{base}' no disponible", estado_http=404)
+        try:
+            borrador = self._derivar(
+                base, nombre.strip().lower(), quien.user_id, motivo=motivo, formato=formato
+            )
+        except SkillError as exc:
+            conflicto = exc.codigo in {"E-SKL-071", "E-SKL-077"}
+            raise ServicioError(
+                exc.codigo, exc.mensaje, estado_http=409 if conflicto else 400
+            ) from exc
+        if not borrador.validacion.get("valido"):
+            codigos = [h.get("codigo") for h in borrador.validacion.get("errores") or []]
+            raise ServicioError("E-SKL-081", f"la skill pedida no valida: {codigos}")
+        return self._lanzar(
+            quien,
+            skill=borrador.nombre,
+            entrada_skill={
+                "ruta": borrador.ruta,
+                "nombre": borrador.nombre,
+                "origen": "borradores",
+                "version": borrador.version,
+                "motivo": borrador.motivo,
+                "diff": borrador.diff,
+                "requiere_aprobacion": True,
+            },
+            cohorte=cohorte,
+            corte=corte,
+            mob_min=mob_min,
+            mob_max=mob_max,
+            redaccion=redaccion,
+        )
+
+    @staticmethod
+    def _validar_parametros(
+        cohorte: str, corte: str | None, mob_min: int, mob_max: int, redaccion: str
+    ) -> None:
+        if not COHORTE_RE.fullmatch(cohorte):
+            raise ServicioError("E-PRE-002", "cohorte debe ser AAAAMM o 'todas'")
+        if corte is not None and not re.fullmatch(r"\d{6}", corte):
+            raise ServicioError("E-PRE-002", "corte debe ser AAAAMM")
+        if not 0 <= mob_min <= mob_max:
+            raise ServicioError("E-PRE-002", "rango de MOB inválido")
+        if redaccion not in ("llm", "plantilla"):
+            raise ServicioError("E-PRE-002", "redaccion debe ser 'llm' o 'plantilla'")
+
+    def _lanzar(
+        self,
+        quien: Identidad,
+        *,
+        skill: str,
+        entrada_skill: dict[str, Any],
+        cohorte: str,
+        corte: str | None,
+        mob_min: int,
+        mob_max: int,
+        redaccion: Redaccion,
+    ) -> Trabajo:
         trabajo = Trabajo(
             id=uuid.uuid4().hex,
             user_id=quien.user_id,
@@ -444,9 +541,9 @@ class ServicioPresentaciones:
         carpeta = self._carpeta(trabajo.user_id, trabajo.id)
         nombre = f"{skill}_{corte or cohorte}"
         # .pptx o .docx según la skill: el grafo elige el ensamblador por la extensión.
-        formato = skill_formato_principal(disponible[skill].ruta)
+        formato = skill_formato_principal(entrada_skill["ruta"])
         entrada = {
-            "skill": {"ruta": disponible[skill].ruta, "origen": "aprobadas"},
+            "skill": entrada_skill,
             "cohorte": cohorte,
             "corte": corte,
             "mob_min": mob_min,

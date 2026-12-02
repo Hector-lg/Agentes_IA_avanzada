@@ -58,6 +58,8 @@ class Backend(Protocol):
 
     def decidir(self, trabajo_id: str, decision: str, comentarios: str | None) -> dict: ...
 
+    def solicitar_skill(self, solicitud: dict[str, Any]) -> dict[str, Any]: ...
+
 
 class BackendAPI:
     """`/presentaciones` de la API con el token del usuario."""
@@ -80,6 +82,9 @@ class BackendAPI:
 
     def crear(self, solicitud: dict[str, Any]) -> dict[str, Any]:
         return self._json("POST", "/presentaciones", json=solicitud).json()
+
+    def solicitar_skill(self, solicitud: dict[str, Any]) -> dict[str, Any]:
+        return self._json("POST", "/presentaciones/skills", json=solicitud).json()
 
     def listar(self) -> list[dict[str, Any]]:
         return self._json("GET", "/presentaciones").json()
@@ -126,6 +131,9 @@ class BackendLocal:
 
     def crear(self, solicitud: dict[str, Any]) -> dict[str, Any]:
         return vista(self._llamar(self.servicio.iniciar, self.quien, **solicitud))
+
+    def solicitar_skill(self, solicitud: dict[str, Any]) -> dict[str, Any]:
+        return vista(self._llamar(self.servicio.solicitar_skill, self.quien, **solicitud))
 
     def listar(self) -> list[dict[str, Any]]:
         return [vista(t) for t in self.servicio.listar(self.quien)]

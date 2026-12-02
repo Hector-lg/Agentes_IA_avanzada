@@ -881,6 +881,8 @@ class ResultadoComando:
 - En producción se usa un Job de Kubernetes con `RuntimeClass: gvisor` y una `NetworkPolicy` que niega todo.
 - El socket de Docker solo lo ve `sandbox-runner`; ni el worker ni el LLM lo ven.
 
+**Implementación local.** El servicio está en `basecards.herramientas.sandbox_runner` y su imagen en `infra/sandbox-runner/Dockerfile`. En Compose vive en la red interna `sandbox`, que solo comparte con la API, no publica puertos y es el único servicio que monta `/var/run/docker.sock`. La API lo usa con `BASECARDS_SANDBOX=servicio` y `SANDBOX_RUNNER_URL=http://sandbox-runner:8100`: `ClienteSandboxRunner` cumple el mismo contrato `SandboxRunner` y manda `POST /ejecutar` con `{comando, argumentos, timeout_s}`. El servicio vuelve a validar la lista blanca y las rutas, y lanza el contenedor con `DockerSandboxRunner`. Como el motor de Docker resuelve el `--mount`, el servicio averigua con `docker inspect` cómo ve el host la carpeta de artefactos (o la toma de `SANDBOX_FUENTE_HOST`). En local, el sandbox corre con el usuario dueño de esa carpeta para poder escribir el PDF y las miniaturas (`SANDBOX_USER` lo cambia); se mantienen `--cap-drop ALL`, `--read-only` y `--network none`. Con la API en el host, `BASECARDS_SANDBOX=docker` lanza el sandbox directamente.
+
 **Salida y errores.** El worker recibe el código de salida y las salidas truncadas. Un código distinto de 0, un timeout, un binario ausente o un archivo esperado que no aparece se traducen a códigos estables de la familia correspondiente (`E-CON-*` para conversión, `E-MET-*` para métricas, etc.). El catálogo completo está en `docs/Catalogo_Codigos_Error.md`.
 
 #### 4.3.3 Comandos permitidos en el sandbox

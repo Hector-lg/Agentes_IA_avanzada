@@ -160,9 +160,10 @@ def test_servicio_api() -> None:
     assert api["image"] == "bc/api:0.1.0"
     assert api["env_file"] == ".env"
     assert api["ports"] == ["${BIND_ADDR:-127.0.0.1}:8000:8000"]
-    assert api["networks"] == ["frontend", "backend"]
+    assert api["networks"] == ["frontend", "backend", "sandbox"]
     for servicio in ("postgres", "redis", "keycloak"):
         assert api["depends_on"][servicio]["condition"] == "service_healthy"
+    assert api["depends_on"]["sandbox-runner"]["required"] is False
 
     entorno = api["environment"]
     assert entorno["OLLAMA_BASE_URL"] == "${OLLAMA_BASE_URL:-http://ollama:11434}"
@@ -177,3 +178,23 @@ def test_servicio_api() -> None:
 
     dockerfile = (RAIZ / "Dockerfile").read_text(encoding="utf-8")
     assert "basecards.api.app:app" in dockerfile
+
+
+def test_servicio_sandbox_runner() -> None:
+    """Manual 4.3.2: el único con el socket de Docker, sin puertos y en una red interna."""
+    compose = _yaml("docker-compose.yml")
+    runner = compose["services"]["sandbox-runner"]
+    assert compose["networks"]["sandbox"]["internal"] is True
+    assert runner["networks"] == ["sandbox"]
+    assert "ports" not in runner
+    assert "/var/run/docker.sock:/var/run/docker.sock" in runner["volumes"]
+    assert runner["environment"]["SANDBOX_RAIZ"] == "/app/artefactos/presentaciones"
+    con_socket = [
+        nombre
+        for nombre, servicio in compose["services"].items()
+        if any("docker.sock" in str(v) for v in servicio.get("volumes", []))
+    ]
+    assert con_socket == ["sandbox-runner"]
+    api = compose["services"]["api"]["environment"]
+    assert api["BASECARDS_SANDBOX"] == "${BASECARDS_SANDBOX:-servicio}"
+    assert api["SANDBOX_RUNNER_URL"] == "http://sandbox-runner:8100"

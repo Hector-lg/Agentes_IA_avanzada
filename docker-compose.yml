@@ -11,6 +11,9 @@ networks:
   backend:
     internal: true
   egress: {}
+  # API ↔ sandbox-runner, sin salida a internet (Manual §4.3.2)
+  sandbox:
+    internal: true
 
 volumes:
   pgdata: {}
@@ -138,8 +141,11 @@ services:
     environment:
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       OIDC_JWKS_URL: http://keycloak:8080/realms/basecards/protocol/openid-connect/certs
+      # E6: miniaturas y PDF con el sandbox-runner (Manual §4.3.2); la API no toca Docker.
+      BASECARDS_SANDBOX: ${BASECARDS_SANDBOX:-servicio}
+      SANDBOX_RUNNER_URL: http://sandbox-runner:8100
     ports: ["${BIND_ADDR:-127.0.0.1}:8000:8000"]
-    networks: [frontend, backend]
+    networks: [frontend, backend, sandbox]
     depends_on:
       postgres:
         condition: service_healthy
@@ -147,6 +153,10 @@ services:
         condition: service_healthy
       keycloak:
         condition: service_healthy
+      # Sin sandbox-runner la API arranca igual: solo faltan miniaturas y PDF.
+      sandbox-runner:
+        condition: service_started
+        required: false
     # MPDC (Integrante 1): config, corte y bundle de solo lectura para las rutas del modelo
     volumes:
       - ./config:/app/config:ro
@@ -179,6 +189,36 @@ services:
 
   # Portal (Integrante 1, issue #68): Streamlit en :8501 con login de Keycloak (st.login).
   # basecards.portal arma el [auth] de Streamlit con OIDC_* y STREAMLIT_COOKIE_SECRET del .env.
+  # E6 (Manual §4.3.2): único servicio con el socket de Docker. Sin puertos publicados y solo en la
+  # red interna `sandbox` (sin salida a internet). Por cada conversión lanza bc/sandbox efímero con
+  # --network none y solo la carpeta del trabajo montada. Necesita la imagen del sandbox:
+  #   docker build -t bc/sandbox:0.1.0 infra/sandbox
+  sandbox-runner:
+    build:
+      context: .
+      dockerfile: infra/sandbox-runner/Dockerfile
+    image: bc/sandbox-runner:0.1.0
+    restart: unless-stopped
+    environment:
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-bc/sandbox:0.1.0}
+      SANDBOX_RAIZ: /app/artefactos/presentaciones
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Misma ruta que en la API: las rutas de la solicitud valen tal cual.
+      - ./artefactos/presentaciones:/app/artefactos/presentaciones
+    networks: [sandbox]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/salud', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   # El navegador va a Keycloak por localhost:8080; el portal, por la red backend (OIDC_METADATA_URL).
   # docker compose up -d dashboard   →   http://localhost:8501
   dashboard:

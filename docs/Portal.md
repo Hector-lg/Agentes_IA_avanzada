@@ -192,9 +192,12 @@ cuando hay que decidir si se publica.
   pruebas de la skill, documento de ejemplo, aprobación del `lider_riesgo` (que no puede ser quien
   la pidió) y, si la aprueba, la skill queda en `aprobadas/` con su etiqueta
   `skill/<nombre>@1.0.0` y se genera tu documento para publicarlo.
-- **Miniaturas y PDF.** Salen del sandbox sin red (`soffice` y `pdftoppm`). Se construye una vez con
-  `docker build -t bc/sandbox:0.1.0 infra/sandbox` y se activa con `BASECARDS_SANDBOX=docker`.
-  Sin sandbox, la página lo avisa y el archivo se descarga igual.
+- **Miniaturas y PDF.** Salen del sandbox sin red (`soffice` y `pdftoppm`). La imagen se construye
+  una vez con `docker build -t bc/sandbox:0.1.0 infra/sandbox`. Con Compose, la API le pide cada
+  conversión al servicio `sandbox-runner` (`BASECARDS_SANDBOX=servicio`, el valor por defecto en
+  `docker-compose.yml`), que arranca junto con la API y lanza un sandbox efímero por conversión.
+  Con la API o el portal corriendo en el host se usa `BASECARDS_SANDBOX=docker`. Sin sandbox, la
+  página lo avisa y el archivo se descarga igual.
 - Las pausas viven en el checkpointer del proceso: si se reinicia la API (o el portal en modo
   local), un trabajo pendiente ya no se puede aprobar y hay que generarlo otra vez.
 

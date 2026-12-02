@@ -4,14 +4,21 @@ El empleado entra con `st.login` contra Keycloak (cliente `basecards-portal`, Ma
 identidad sale de los claims del ID token (`sub`, `name`, `roles` y `area`). El access token va
 como Bearer a la API, que lo vuelve a validar (RP-03).
 
+La sesión dura una jornada (8 h): el realm emite el access token por lo mismo que dura la sesión de
+Keycloak, porque `st.login` no lo renueva. Cuando vence, el portal regresa a la pantalla de login
+(`vencida`) en vez de dejar al usuario dentro con un token que la API ya rechaza.
+
 Sin login configurado, el portal solo abre con `PORTAL_SIN_LOGIN=1`: modo local para desarrollo,
 sin token y con dos personas de prueba que se eligen en la barra lateral (`USUARIOS_LOCALES`).
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import os
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -97,6 +104,33 @@ def usuario_desde_claims(claims: Mapping[str, Any]) -> Usuario | None:
         area=str(claims.get("area") or ""),
         token=str(tokens.get("access") or ""),
     )
+
+
+def vencimiento(token: str) -> float | None:
+    """`exp` del access token (segundos epoch), o None si no se puede leer.
+
+    No valida la firma: solo decide si mandar al usuario a entrar otra vez. La API sigue
+    validando firma, emisor y expiración en cada llamada (RP-03).
+    """
+    partes = token.split(".")
+    if len(partes) != 3:
+        return None
+    carga = partes[1] + "=" * (-len(partes[1]) % 4)
+    try:
+        exp = json.loads(base64.urlsafe_b64decode(carga)).get("exp")
+    except (binascii.Error, ValueError, AttributeError):
+        return None
+    return float(exp) if isinstance(exp, int | float) and not isinstance(exp, bool) else None
+
+
+def vencida(usuario: Usuario, ahora: float | None = None, margen: float = 60.0) -> bool:
+    """True si el token del usuario ya venció o vence en menos de `margen` segundos.
+
+    Sin token (modo local) o sin `exp` legible no se decide aquí: la API lo rechaza con 401 y la
+    página pide entrar otra vez.
+    """
+    exp = vencimiento(usuario.token) if usuario.token else None
+    return exp is not None and exp - (time.time() if ahora is None else ahora) < margen
 
 
 def config_auth(

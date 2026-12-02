@@ -75,10 +75,29 @@ Cada usuario ve solo las páginas de sus roles (tabla RBAC del Manual §3.4, en
 
 Un usuario sin ningún rol de la plataforma (por ejemplo, una cuenta de servicio) ve "Sin acceso".
 
-**El token dura poco.** Keycloak emite el access token por 5 minutos (su valor por defecto, que
-el realm no cambia) y Streamlit no lo renueva. Cuando la API lo rechaza, el inicio lo avisa:
-hay que dar clic en **Salir** y entrar otra vez, con contraseña, porque **Salir** también cierra
-la sesión de Keycloak.
+**La sesión dura una jornada.** El realm emite el access token por 8 horas, lo mismo que dura la
+sesión de Keycloak (`accessTokenLifespan`, `ssoSessionIdleTimeout` y `ssoSessionMaxLifespan`),
+porque `st.login` no lo renueva. Así una generación de documento no se queda sin sesión a la mitad.
+Cuando el token vence, el portal muestra "Tu sesión terminó" con el botón **Entrar de nuevo**, que
+cierra la sesión de Keycloak y regresa a la pantalla de login. **Salir** hace lo mismo: el cliente
+permite `/oauth2callback` como regreso después de cerrar sesión (`post.logout.redirect.uris`).
+
+### Usuarios de prueba
+
+Keycloak carga el realm `infra/keycloak/realm-basecards.json` **cada vez que arranca**
+(`kc.sh import --override true` en `infra/keycloak/import-realm.sh`): los roles y usuarios que
+están en el JSON son siempre los que hay en Keycloak, aunque el realm ya exista en Postgres. Cada
+usuario lleva un `id` fijo, así su `sub` (con el que E6 guarda los trabajos) no cambia entre
+arranques. Un usuario creado a mano en la consola se pierde al reiniciar: los usuarios se dan de alta
+en el JSON. Todos usan la contraseña `DEV_USER_PASSWORD` del `.env`.
+
+| Usuario | Rol | Qué hace en el portal |
+|---|---|---|
+| `analista1`, `analista2` | `analista` | Genera documentos con una skill aprobada, pide skills nuevas y aprueba la publicación de sus propios documentos. Ve tableros, Tickets y Copiloto. Uno no ve los trabajos del otro |
+| `lider1` | `lider_riesgo` | Aprueba o rechaza las skills nuevas que piden los analistas (S-09). No genera documentos |
+| `dueno1` | `dueno_datos` | Tableros, Tickets y Copiloto; recibe notificaciones. No entra a Auditoría |
+| `auditor1` | `auditor` | Inicio, Ingesta y Auditoría: lee, verifica y exporta la bitácora |
+| `admin1` | `admin` | Ve todas las páginas y la bitácora (sin exportarla); no aprueba contenido de negocio |
 
 ## Páginas
 

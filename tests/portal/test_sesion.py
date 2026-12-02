@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import tomllib
 
 import pytest
@@ -153,3 +155,32 @@ def test_arranque_con_y_sin_login(monkeypatch, tmp_path):
     monkeypatch.setenv("PORTAL_SIN_LOGIN", "1")
     arranque.main([])
     assert lineas[-1] == base
+
+
+def _token(carga: dict) -> str:
+    cuerpo = base64.urlsafe_b64encode(json.dumps(carga).encode()).decode().rstrip("=")
+    return f"e30.{cuerpo}.firma"
+
+
+def _con_token(token: str) -> sesion.Usuario:
+    return sesion.Usuario(id="u", nombre="U", roles=("analista",), area="a", token=token)
+
+
+def test_vencimiento_lee_exp():
+    assert sesion.vencimiento(_token({"exp": 1000})) == 1000.0
+    assert sesion.vencimiento(_token({"sub": "u"})) is None
+    assert sesion.vencimiento("no-es-jwt") is None
+    assert sesion.vencimiento("a.%%%.c") is None
+
+
+@pytest.mark.parametrize(
+    ("exp", "vencida"),
+    [(10_000, False), (1_030, True), (900, True)],
+)
+def test_sesion_vencida(exp, vencida):
+    assert sesion.vencida(_con_token(_token({"exp": exp})), ahora=1_000) is vencida
+
+
+def test_sin_token_o_ilegible():
+    assert sesion.vencida(_con_token(""), ahora=1_000) is False  # modo local
+    assert sesion.vencida(_con_token("basura"), ahora=1_000) is False  # lo decide la API

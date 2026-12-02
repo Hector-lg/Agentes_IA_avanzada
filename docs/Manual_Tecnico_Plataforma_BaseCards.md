@@ -307,6 +307,7 @@ En el MVP se omite el proxy TLS porque todo corre en `localhost` de una sola má
 2. Streamlit redirige a Keycloak (`st.login`, OIDC). En el MVP Keycloak tiene usuarios locales; en producción Keycloak **federa** al directorio del banco (LDAP/AD o SAML/OIDC con Entra ID), o se conecta directo al IdP del banco si Seguridad lo prefiere.
 3. Keycloak emite un JWT con `sub` (id de usuario), `roles` y `area`.
 4. Cada llamada del dashboard a la API lleva ese JWT. La API valida firma (JWKS de Keycloak), expiración y rol. **La identidad del usuario la pone la API en el contexto de ejecución del agente; el LLM nunca la elige ni la ve como parámetro editable.**
+5. **La sesión dura una jornada (8 h).** El access token dura lo mismo que la sesión de Keycloak porque `st.login` no lo renueva; al vencer, el portal regresa a la pantalla de login. En el MVP, Keycloak recarga el realm versionado (roles y usuarios) en cada arranque. En producción, con refresh token y federación al directorio del banco, la duración la fija Seguridad.
 
 **Roles (RBAC):**
 

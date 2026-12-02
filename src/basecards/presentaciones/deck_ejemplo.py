@@ -16,6 +16,10 @@ from pathlib import Path
 from typing import Any
 
 from basecards.herramientas.cifras import cifras_esperadas
+from basecards.herramientas.docx_reporte import (
+    cifras_esperadas_reporte,
+    reporte_docx_ensamblar,
+)
 from basecards.herramientas.graficas import graficas_generar
 from basecards.herramientas.metricas import metricas_calcular
 from basecards.herramientas.pptx_ensamblar import (
@@ -23,6 +27,7 @@ from basecards.herramientas.pptx_ensamblar import (
     leer_secciones_skill,
     pptx_ensamblar,
 )
+from basecards.herramientas.skills import skill_formato_principal
 from basecards.herramientas.verificacion import documento_verificar_cifras
 from basecards.presentaciones.marcadores import parsear
 
@@ -64,6 +69,9 @@ def generar_deck_ejemplo(
     """Arma y verifica el deck de ejemplo. Devuelve ruta, verificación y cifras clave."""
     skill = Path(skill_ruta).expanduser().resolve()
     destino = Path(salida).expanduser().resolve()
+    es_reporte = skill_formato_principal(skill) == "docx"
+    if es_reporte:
+        destino = destino.with_suffix(".docx")
     metricas = metricas_calcular(skill, cohorte, mob_min, mob_max, datos=datos)
     marcador = next(iter(metricas), None)
 
@@ -100,7 +108,7 @@ def generar_deck_ejemplo(
             else:
                 graficas[seccion.clave] = resultado
 
-    pptx_ensamblar(
+    (reporte_docx_ensamblar if es_reporte else pptx_ensamblar)(
         skill,
         destino,
         metricas=metricas,
@@ -109,7 +117,8 @@ def generar_deck_ejemplo(
         tablas=tablas,
         corte=corte,
     )
-    esperadas, etiquetas = cifras_esperadas(
+    esperar = cifras_esperadas_reporte if es_reporte else cifras_esperadas
+    esperadas, etiquetas = esperar(
         skill, metricas=metricas, contenido=contenido, graficas=graficas, tablas=tablas
     )
     verificacion = documento_verificar_cifras(destino, esperadas, etiquetas=etiquetas)

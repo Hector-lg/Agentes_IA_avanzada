@@ -8,6 +8,7 @@ Las dos variantes devuelven los mismos diccionarios (`basecards.api.rutas_presen
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Protocol
 
 import streamlit as st
@@ -114,7 +115,12 @@ class BackendLocal:
 
     def skills(self) -> list[dict[str, Any]]:
         return [
-            {"nombre": s.nombre, "version": s.version, "descripcion": s.descripcion}
+            {
+                "nombre": s.nombre,
+                "version": s.version,
+                "descripcion": s.descripcion,
+                "salidas": s.salidas,
+            }
             for s in self.servicio.skills()
         ]
 
@@ -155,6 +161,27 @@ def backend_para(usuario: Usuario) -> Backend:
     if sin_login():
         return BackendLocal(servicio_local(), usuario)
     return BackendAPI(ClienteAPI(usuario.token))
+
+
+#: Tipo MIME por extensión, para los botones de descarga.
+MIME = {
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".pdf": "application/pdf",
+}
+
+
+def nombre_skill(skill: dict[str, Any]) -> str:
+    """Cómo se ve una skill en el selector; las de reporte Word lo dicen."""
+    base = f"{skill['nombre']} {skill.get('version') or ''}".strip()
+    salidas = [s for s in skill.get("salidas") or [] if s in {"pptx", "docx"}]
+    return f"{base} · reporte Word" if salidas[:1] == ["docx"] else base
+
+
+def extension(archivo: str | None) -> str:
+    """``.pptx`` o ``.docx`` del archivo del trabajo (``.pptx`` si no se sabe)."""
+    sufijo = Path(archivo or "").suffix.lower()
+    return sufijo if sufijo in MIME else ".pptx"
 
 
 def etiqueta(trabajo: dict[str, Any]) -> str:

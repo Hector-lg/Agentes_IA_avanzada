@@ -1067,6 +1067,24 @@ def _validar_integridad(
 # ---------------------------------------------------------------------------
 
 
+#: Formatos que el agente de presentaciones sabe ensamblar como archivo principal.
+FORMATOS_DOCUMENTO = ("pptx", "docx")
+
+
+def skill_formato_principal(ruta: Path | str) -> str:
+    """``pptx`` o ``docx``: el primer formato de ``salidas`` que el agente sabe ensamblar.
+
+    Una skill sin ninguno de los dos (o ilegible) se trata como presentación, el caso de
+    siempre.
+    """
+    try:
+        datos, _ = _partir_skill_md(_leer_texto(Path(ruta) / "SKILL.md"))
+        salidas = FrenteSkill.model_validate(datos).salidas
+    except (SkillError, ValidationError):
+        return "pptx"
+    return next((s for s in salidas if s in FORMATOS_DOCUMENTO), "pptx")
+
+
 def skill_validar(ruta: Path, *, raiz: Path | None = None) -> ResultadoValidacion:
     """Valida una skill completa y devuelve errores y advertencias."""
     ruta = Path(ruta).expanduser().resolve()

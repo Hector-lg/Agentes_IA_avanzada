@@ -1,0 +1,15 @@
+{
+  "name": "reporte-cosechas",
+  "version": "1.0.0",
+  "autor": "Hector",
+  "aprobador": "pendiente",
+  "fecha_aprobacion": "2026-12-02",
+  "diccionario": "base_cards@2026-11",
+  "hash_template": null,
+  "hash_contenido": "sha256:7ba8149b2416a5fd90b935d482a08b15ed1dd19a550d45c0aec0dfcfb3f078f6",
+  "salidas": [
+    "docx",
+    "pdf"
+  ],
+  "cambios": "Versión inicial: seguimiento de cosechas en reporte Word con riesgo por estrategia"
+}

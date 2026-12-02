@@ -65,6 +65,7 @@ def _dependencias_falsas(_modo: str) -> PresentacionesDependencies:
         metricas_calcular=lambda *a, **k: {"{{m.tasa_ncl.202401.MOB12|pct2}}": 0.02},
         graficas_generar=graficas,
         pptx_ensamblar=ensamblar,
+        reporte_docx_ensamblar=ensamblar,
         documento_verificar_cifras=verificar,
         documento_convertir=lambda *a, **k: None,
         publicar=publicar,
@@ -281,3 +282,38 @@ def test_el_trabajo_guarda_la_etapa_para_la_barra_de_progreso(servicio) -> None:
 
     assert trabajo.paso == "Preparando la revisión"
     assert 0.5 < trabajo.avance < 1
+
+
+def test_skill_de_reporte_word_genera_un_docx(servicio) -> None:
+    trabajo = servicio.iniciar(
+        ANA,
+        skill="reporte-cosechas",
+        cohorte="202401",
+        corte="202609",
+        mob_min=0,
+        mob_max=6,
+        redaccion="plantilla",
+    )
+    detalle = servicio.obtener(ANA, trabajo.id)
+
+    assert detalle.ruta_pptx.endswith("_borrador.docx")
+    assert servicio.archivo(ANA, trabajo.id, "documento").suffix == ".docx"
+
+
+@pytest.mark.skipif(not CUBO.is_file(), reason="no hay cubo local del corte 202609")
+def test_reporte_word_real_llega_a_la_aprobacion_sin_discrepancias(tmp_path) -> None:
+    servicio = ServicioPresentaciones(raiz=tmp_path, ejecutor=EjecutorInmediato())
+    trabajo = servicio.iniciar(
+        ANA,
+        skill="reporte-cosechas",
+        cohorte="202401",
+        corte="202609",
+        mob_min=0,
+        mob_max=6,
+        redaccion="plantilla",
+    )
+    detalle = servicio.obtener(ANA, trabajo.id)
+
+    assert detalle.estado == "aprobacion_publicacion", detalle.error
+    assert detalle.verificacion["discrepancias"] == 0
+    assert servicio.archivo(ANA, trabajo.id, "pptx").suffix == ".docx"

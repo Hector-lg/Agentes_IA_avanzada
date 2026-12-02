@@ -1,7 +1,7 @@
 """E6 · Documentos: generar una presentación con una skill, revisarla y aprobar su publicación.
 
 El agente de presentaciones calcula las métricas con el DSL de la skill (DuckDB), redacta con
-marcadores, ensambla el .pptx y verifica cada cifra (0 discrepancias) antes de pedir la
+marcadores, ensambla el .pptx o el reporte Word y verifica cada cifra (0 discrepancias) antes de pedir la
 aprobación. Aquí el analista ve el reporte de verificación y las miniaturas, descarga el
 archivo y decide: aprobar (se publica), pedir ajustes o rechazar.
 
@@ -60,7 +60,7 @@ st.caption(
 skills = llamar(backend.skills)
 if "analista" in usuario.roles:
     st.subheader("Generar presentación")
-    versiones = {s["nombre"]: f"{s['nombre']} {s.get('version') or ''}".strip() for s in skills}
+    versiones = {s["nombre"]: pres.nombre_skill(s) for s in skills}
     skill = st.selectbox("Skill", list(versiones), format_func=versiones.get)
     with st.form("generar", border=True):
         columnas = st.columns(2)
@@ -179,19 +179,20 @@ if verificacion:
 
 # --- Archivo y miniaturas ----------------------------------------------------------------
 if trabajo.get("archivo_pptx"):
+    sufijo = pres.extension(trabajo["archivo_pptx"])
     columnas = st.columns(2)
     columnas[0].download_button(
-        "Descargar .pptx" + ("" if trabajo["publicado"] else " (borrador)"),
+        f"Descargar {sufijo}" + ("" if trabajo["publicado"] else " (borrador)"),
         data=llamar(backend.archivo, trabajo["id"], "pptx"),
         file_name=trabajo["archivo_pptx"],
-        mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        mime=pres.MIME[sufijo],
         icon=":material/download:",
     )
     if trabajo.get("tiene_pdf"):
         columnas[1].download_button(
             "Descargar .pdf",
             data=llamar(backend.archivo, trabajo["id"], "pdf"),
-            file_name=trabajo["archivo_pptx"].removesuffix(".pptx") + ".pdf",
+            file_name=trabajo["archivo_pptx"].removesuffix(sufijo) + ".pdf",
             mime="application/pdf",
             icon=":material/picture_as_pdf:",
         )
@@ -242,7 +243,7 @@ if trabajo["estado"] == "aprobacion_skill":
             f"Descargar deck de ejemplo ({discrepancias} discrepancias)",
             data=llamar(backend.archivo, trabajo["id"], "ejemplo"),
             file_name=deck["archivo"],
-            mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            mime=pres.MIME[pres.extension(deck["archivo"])],
             icon=":material/download:",
         )
     for archivo, texto in ((pendiente.get("diff") or {}).get("archivos") or {}).items():

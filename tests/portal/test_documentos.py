@@ -202,3 +202,20 @@ def test_en_proceso_muestra_la_barra_de_progreso(local, servicio, monkeypatch):
     assert not at.exception
     assert at.get("progress"), "falta la barra de progreso"
     assert "Iniciando el agente" in at.get("progress")[0].proto.text
+
+
+def test_selector_y_descarga_segun_el_formato():
+    assert (
+        pres.nombre_skill(
+            {"nombre": "reporte-cosechas", "version": "1.0.0", "salidas": ["docx", "pdf"]}
+        )
+        == "reporte-cosechas 1.0.0 · reporte Word"
+    )
+    assert (
+        pres.nombre_skill(
+            {"nombre": "rentabilidad", "version": "1.0.0", "salidas": ["pptx", "pdf"]}
+        )
+        == "rentabilidad 1.0.0"
+    )
+    assert pres.extension("a_borrador.docx") == ".docx"
+    assert pres.extension(None) == ".pptx"

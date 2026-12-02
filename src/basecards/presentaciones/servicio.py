@@ -36,6 +36,7 @@ from basecards.herramientas.conversion import (
     documento_convertir,
     documento_miniaturas,
 )
+from basecards.herramientas.docx_reporte import reporte_docx_ensamblar
 from basecards.herramientas.graficas import graficas_generar, metricas_esperadas
 from basecards.herramientas.metricas import metricas_calcular
 from basecards.herramientas.paquete import paquete_validar
@@ -45,6 +46,7 @@ from basecards.herramientas.skills import (
     ResumenSkill,
     raiz_skills,
     skill_descartar_borrador,
+    skill_formato_principal,
     skill_probar,
     skill_promover,
     skill_proponer_borrador,
@@ -86,7 +88,7 @@ PASOS: dict[str, str] = {
     "generar_grafica": "Generando gráficas",
     "preparar_secciones": "Preparando las secciones",
     "redactar_seccion": "Redactando las secciones",
-    "ensamblar_pptx": "Ensamblando el .pptx",
+    "ensamblar_pptx": "Ensamblando el documento",
     "verificar_cifras": "Verificando cada cifra del deck",
     "preparar_reintento": "Corrigiendo la redacción",
     "preparar_revision": "Preparando la revisión",
@@ -280,6 +282,7 @@ def dependencias_reales(
         metricas_calcular=metricas_calcular,
         graficas_generar=graficas_generar,
         pptx_ensamblar=pptx_ensamblar,
+        reporte_docx_ensamblar=reporte_docx_ensamblar,
         documento_verificar_cifras=documento_verificar_cifras,
         documento_convertir=_convertir_si_hay_sandbox,
         documento_miniaturas=documento_miniaturas,
@@ -440,6 +443,8 @@ class ServicioPresentaciones:
         )
         carpeta = self._carpeta(trabajo.user_id, trabajo.id)
         nombre = f"{skill}_{corte or cohorte}"
+        # .pptx o .docx según la skill: el grafo elige el ensamblador por la extensión.
+        formato = skill_formato_principal(disponible[skill].ruta)
         entrada = {
             "skill": {"ruta": disponible[skill].ruta, "origen": "aprobadas"},
             "cohorte": cohorte,
@@ -447,8 +452,8 @@ class ServicioPresentaciones:
             "mob_min": mob_min,
             "mob_max": mob_max,
             "datos": _datos_del_corte(corte),
-            "ruta_pptx": str(carpeta / "borrador" / f"{nombre}_borrador.pptx"),
-            "ruta_salida": str(carpeta / "publicado" / f"{nombre}.pptx"),
+            "ruta_pptx": str(carpeta / "borrador" / f"{nombre}_borrador.{formato}"),
+            "ruta_salida": str(carpeta / "publicado" / f"{nombre}.{formato}"),
             "ruta_pdf": str(carpeta / "publicado" / f"{nombre}.pdf"),
             "solicitar_miniaturas": self.sandbox_runner is not None,
             "llm_num_ctx": self._num_ctx,
@@ -490,7 +495,7 @@ class ServicioPresentaciones:
             candidatos = [deck.get("ruta")]
         elif formato == "pdf":
             candidatos = [trabajo.ruta_pdf]
-        elif formato == "pptx":
+        elif formato in {"pptx", "documento"}:
             candidatos = [trabajo.ruta_salida, trabajo.ruta_pptx]
         else:
             raise ServicioError("E-PRE-002", "formato debe ser pptx, pdf o ejemplo")

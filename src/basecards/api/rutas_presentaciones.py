@@ -36,6 +36,11 @@ from basecards.presentaciones.servicio import (
 
 router = APIRouter(prefix="/presentaciones", tags=["presentaciones"])
 
+TIPOS_POR_EXTENSION = {
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".pdf": "application/pdf",
+}
 TIPOS = {
     "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     "pdf": "application/pdf",
@@ -194,13 +199,16 @@ def descargar(
     trabajo_id: str,
     contexto: Contexto,
     servicio: Servicio,
-    formato: Literal["pptx", "pdf", "ejemplo"] = "pptx",
+    formato: Literal["pptx", "documento", "pdf", "ejemplo"] = "pptx",
 ) -> FileResponse:
     try:
         ruta = servicio.archivo(identidad_de(contexto), trabajo_id, formato)
     except ServicioError as exc:
         raise _http(exc) from exc
-    return FileResponse(ruta, media_type=TIPOS[formato], filename=ruta.name)
+    tipo = TIPOS_POR_EXTENSION.get(
+        ruta.suffix.lower(), TIPOS.get(formato, "application/octet-stream")
+    )
+    return FileResponse(ruta, media_type=tipo, filename=ruta.name)
 
 
 @router.get("/{trabajo_id}/miniaturas/{indice}")

@@ -108,13 +108,17 @@ La barra lateral lleva el logo de Banamex y, debajo, un menú con una entrada po
 - **Dictamen del corte.** Es el de la validación E1 (apto o no apto para reportes), con los
   hallazgos graves (críticos o altos) de E1 y K-01. Sus botones llevan a la ingesta y a las curvas.
 - **Indicadores.** Son cuatro: filas ingeridas, reglas con hallazgos (de las 29 de E1, sin contar
-  N-01), cohortes fuera del intervalo (K-01) y predicciones del MPDC.
+  N-01), cohortes fuera del intervalo (K-01) y tickets abiertos de E4, por prioridad y cuántos en
+  revisión manual. Mientras E4 no publique tickets, el cuarto es el de predicciones del MPDC.
 - **Pipeline de este corte.** Cada etapa dice quién la hace (código, ML, LLM o persona), su estado
   y cuánto tardó. E3 queda completa al correr K-01; lo grave pasa a E7, revisión humana. E4 pasa a
   completo cuando hay tickets en la bandeja (página **Tickets**).
-- **Requiere tu atención.** Lista las etapas por correr (con su comando), los hallazgos críticos,
-  las propuestas que tu rol aprueba en E7 y el resto de los hallazgos graves de E1 y K-01. Si hay
-  propuestas por aprobar, lleva a **Auditoría** y la tarjeta E7 del pipeline las cuenta.
+- **Requiere tu atención.** Lista las etapas por correr (con su comando), lo crítico, las
+  propuestas que tu rol aprueba en E7 y el resto de lo grave. Lo grave son los hallazgos de E1 y,
+  si E4 ya publicó tickets, los tickets críticos y altos abiertos (con su estado y la confianza del
+  diagnóstico); si no, los hallazgos K-01. Lleva a **Auditoría** y a **Tickets**, y la tarjeta E7
+  del pipeline cuenta las propuestas por aprobar.
+- **Bandeja de E4.** El inicio solo la lee (`BANDEJA_TICKETS`): si todavía no existe, no la crea.
 - **Actividad reciente.** Lo que publicó cada etapa (ingesta, validación, champion y scoring), con
   la huella SHA-256 del archivo.
 - **Servicios.** `/health` de la plataforma y `/salud` del MPDC, que no piden JWT. **Tu sesión**
@@ -166,7 +170,7 @@ cuando hay que decidir si se publica.
 cada dos segundos mientras la corrida sigue. Al terminar muestra riesgo, rentabilidad, confianza
 y acción solo si hay evidencia con `llamada_id`. Si la evidencia viene vacía, dice «sin evidencia»
 y no pinta cifras. Un caso que pide revisión humana muestra el identificador de la aprobación y
-el texto para abrirlo en E7 (**Auditoría**), donde se aprueba o rechaza. El memo se pinta escapado. Exportar
+un enlace que la abre en E7 (**Auditoría**), donde se aprueba o rechaza. El memo se pinta escapado. Exportar
 el memo queda deshabilitado («Pronto (E6)»).
 
 - Con login, la página usa el token del usuario. No manda `user_id`, roles ni área.
@@ -186,6 +190,9 @@ el memo queda deshabilitado («Pronto (E6)»).
 - **Bitácora.** Solo para auditor y admin, como en `policy`. Se filtra por usuario y agente, se
   pagina hacia las filas más antiguas y muestra si la cadena de hashes cierra
   (`/auditoria/verificar`). El auditor puede descargar la cadena completa en JSONL.
+
+Con `?aprobacion=<id>` (el enlace del chat), la página pone esa propuesta primero, con su borrador
+abierto, o avisa si ya se resolvió o no le toca a tu rol.
 
 Cada lectura de la API pasa por `policy.check` y queda en la bitácora. Por eso la página guarda
 lo que leyó en la sesión y solo vuelve a pedirlo con **Actualizar**, al buscar o después de
@@ -235,5 +242,5 @@ Cada punto es un PR chico desde main y ocupa su lugar en la barra lateral:
 2. ~~**E5 Chat y copiloto.**~~
 3. ~~**E7 Auditoría.**~~
 
-Con E7 ya existen todas las etapas del mock. Lo que sigue son mejoras, por ejemplo abrir E7 directo
-en la aprobación desde el chat (E5).
+Con E7 ya existen todas las etapas del mock, y el inicio ya muestra los tickets de E4 y abre E7 desde
+el chat (E5).

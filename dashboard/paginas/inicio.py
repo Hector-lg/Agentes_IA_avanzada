@@ -72,11 +72,11 @@ def plural(n: int, singular: str, plural_: str) -> str:
 
 def dictamen(r: resumen.Resumen, usuario: sesion.Usuario | None) -> None:
     graves = r.graves
-    if r.dictamen is None:
+    if r.dictamen_final is None:
         titulo, insignia = "Sin dictamen", tema.insignia("E1 pendiente", "gris")
         texto = r.etapas[0].resumen + f" Corre: {r.etapas[0].siguiente}"
     else:
-        apto = r.dictamen == "apto"
+        apto = r.dictamen_final == "apto"
         titulo = "Apto para reportes" if apto else "No apto para reportes"
         tono = ("durazno" if graves else "menta") if apto else "rosa"
         etiqueta = plural(graves, "hallazgo grave", "hallazgos graves") if graves else "Sin graves"
@@ -88,6 +88,11 @@ def dictamen(r: resumen.Resumen, usuario: sesion.Usuario | None) -> None:
             f"K-01 marca {plural(len(r.k01), 'cohorte', 'cohortes')} fuera del intervalo del "
             f"MPDC, {fuera} de severidad crítica o alta."
         )
+        if r.dictamen_e4:
+            texto = (
+                f"El Agente de Soporte lo dictaminó {r.dictamen_final} "
+                f"({r.dictamen_e4.get('motivo')}). " + texto
+            )
     with st.container(key="bc-card-dictamen"):
         izq, der = st.columns([3, 2], vertical_alignment="center")
         izq.html(
@@ -103,6 +108,18 @@ def dictamen(r: resumen.Resumen, usuario: sesion.Usuario | None) -> None:
         elif usuario is not None and usuario.puede("mpdc_vintage"):
             with acciones.container(key="bc-boton-pri", width="content"):
                 st.page_link("paginas/mpdc_vintage.py", label="Curvas fuera de banda")
+
+
+def tickets(r: resumen.Resumen) -> str:
+    """Cuarto indicador del mock, cuando E4 ya publicó tickets."""
+    abiertos = r.tickets_abiertos
+    revision = sum(t.estado == "en_revision" for t in abiertos)
+    nota = estado.por_severidad([t.prioridad for t in abiertos]) if abiertos else "Ninguno"
+    return tema.kpi(
+        "Tickets abiertos",
+        f"{len(abiertos):,}",
+        nota + (f" · {revision} en revisión manual" if revision else ""),
+    )
 
 
 def indicadores(r: resumen.Resumen) -> None:
@@ -134,7 +151,9 @@ def indicadores(r: resumen.Resumen) -> None:
                     "K-01 contra el MPDC · "
                     + estado.por_severidad([h["severidad"] for h in r.k01]),
                 ),
-                tema.kpi(
+                tickets(r)
+                if r.tickets
+                else tema.kpi(
                     "Predicciones del MPDC",
                     f"{int(evento.get('filas_predicciones', 0)):,}",
                     r.etapas[1].cifras.get("Modelo", "Sin scoring")
@@ -264,6 +283,10 @@ izq.html(atencion(r, pendientes))
 if pendientes:
     izq.page_link(
         "paginas/auditoria.py", label="Revisar en Auditoría (E7)", icon=":material/gavel:"
+    )
+if r.tickets_abiertos and usuario is not None and usuario.puede("tickets"):
+    izq.page_link(
+        "paginas/tickets.py", label="Ver tickets (E4)", icon=":material/confirmation_number:"
     )
 der.html(actividad(r))
 servicios(cargar_salud(), usuario.token if usuario else "")

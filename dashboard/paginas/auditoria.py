@@ -117,16 +117,18 @@ def decidir(fila: dict[str, Any]) -> None:
         st.rerun()
 
 
-def por_aprobar(pendientes: list[dict[str, Any]]) -> None:
+def por_aprobar(pendientes: list[dict[str, Any]], buscada: str | None) -> None:
+    """`buscada`: la aprobación que se abrió desde otra página (`?aprobacion=<id>`); va primero."""
     if not pendientes:
         st.info("No hay propuestas esperando revisión.", icon=":material/task_alt:")
         return
     detalles: dict[str, Any] = leido("detalles", dict)
+    pendientes = sorted(pendientes, key=lambda f: f["id"] != buscada)
     for fila in pendientes:
         with st.container(border=True, key=f"bc-aprobacion-{fila['id']}"):
             st.html(encabezado_aprobacion(fila))
             st.markdown(f"**{auditoria.titulo_resumen(fila.get('resumen'))}**")
-            with st.expander("Ver borrador y evidencia"):
+            with st.expander("Ver borrador y evidencia", expanded=fila["id"] == buscada):
                 if fila["id"] not in detalles:
                     detalles[fila["id"]] = llamar(backend.aprobacion, fila["id"])
                 borrador(detalles[fila["id"]])
@@ -247,8 +249,21 @@ st.html(tema.kpis(tarjetas))
 
 nombres = ["Por aprobar", "Resueltas", *(["Bitácora"] if ve_bitacora else [])]
 pestanas = st.tabs(nombres)
+buscada = st.query_params.get("aprobacion")
+if buscada:
+    hecha = next((f for f in hechas if f["id"] == buscada), None)
+    if any(f["id"] == buscada for f in pendientes):
+        st.info(f"Abriste la propuesta {buscada}; va primero en la lista.", icon=":material/link:")
+    elif hecha:
+        estado_hecha = auditoria.ESTADOS.get(hecha["estado"], (hecha["estado"],))[0].lower()
+        st.info(f"La propuesta {buscada} ya está {estado_hecha}.", icon=":material/task_alt:")
+    else:
+        st.warning(
+            f"No encontré la propuesta {buscada}: no existe o no le corresponde a tu rol.",
+            icon=":material/search_off:",
+        )
 with pestanas[0]:
-    por_aprobar(pendientes)
+    por_aprobar(pendientes, buscada)
 with pestanas[1]:
     resueltas(hechas)
 if ve_bitacora:

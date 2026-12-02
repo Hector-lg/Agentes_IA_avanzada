@@ -231,3 +231,41 @@ def test_el_inicio_avisa_lo_que_espera_aprobacion(portal, monkeypatch):
     assert "Copiloto · Riesgo alto: el memo pide escalar" in html
     assert '<span class="bc-insignia bc-t-durazno">Aprobar</span>' in html
     assert "Revisar en Auditoría (E7)" in [e.proto.label for e in at.get("page_link")]
+
+
+@pytest.mark.parametrize(
+    ("aprobacion", "aviso"),
+    [
+        ("ejemplo-1", "Abriste la propuesta ejemplo-1; va primero en la lista."),
+        ("ejemplo-3", "La propuesta ejemplo-3 ya está aprobada."),
+        ("no-existe", "No encontré la propuesta no-existe"),
+    ],
+)
+def test_e7_abre_directo_una_aprobacion(portal, monkeypatch, aprobacion, aviso):
+    monkeypatch.setenv("PORTAL_SIN_LOGIN", "1")
+    at = portal.run()
+    at.query_params["aprobacion"] = aprobacion
+    at = at.switch_page(PAGINA).run()
+    assert not at.exception
+    assert any(aviso in m.value for m in [*at.info, *at.warning])
+    if aprobacion == "ejemplo-1":
+        assert at.expander[0].proto.expanded  # su borrador ya abierto, y va primero
+        assert "Riesgo alto: el memo pide escalar" in at.markdown[0].value
+
+
+def test_el_inicio_cuenta_los_tickets_abiertos(portal, entorno, monkeypatch):
+    from basecards.soporte.tickets import BandejaTickets
+    from tests.portal.test_resumen import ticket
+
+    caja = BandejaTickets(ruta=entorno["dir_cortes"].parent / "bandeja.sqlite3")
+    ticket(caja, "K-01", "critica", 0.91, revision=True)
+    ticket(caja, "K-01", "alta", 0.7)
+    caja.cerrar()
+    portal.user = claims("analista")
+    at = portal.run()
+    assert not at.exception
+    html = _html(at)
+    assert '<p class="bc-ceja">Tickets abiertos</p><div class="bc-valor">2</div>' in html
+    assert "1 crítica · 1 alta · 1 en revisión manual" in html
+    assert "Ver tickets (E4)" in [e.proto.label for e in at.get("page_link")]
+    assert "Dictamen del corte</p><h2>Apto para reportes</h2>" in html  # E4 no ha dictaminado

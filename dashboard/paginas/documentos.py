@@ -54,8 +54,8 @@ def llamar(funcion, *args, **kwargs):
 
 st.title("Documentos")
 st.caption(
-    "Presentaciones del agente E6: métricas por DSL en DuckDB, narrativa con marcadores y "
-    "verificación de cifras antes de publicar."
+    "Genera presentaciones y reportes con tus skills aprobadas. Cada cifra se verifica contra "
+    "el cálculo antes de publicar."
 )
 
 # --- Generar -----------------------------------------------------------------------------
@@ -76,18 +76,6 @@ if "analista" in usuario.roles:
             mob = st.slider(
                 "Meses en libros (MOB)", 0, 32, (defecto["mob_min"], defecto["mob_max"])
             )
-            redaccion = st.radio(
-                "Redacción",
-                ["llm", "plantilla"],
-                format_func={
-                    "llm": "LLM local de la plataforma",
-                    "plantilla": "Texto de prueba (sin LLM)",
-                }.get,
-                horizontal=True,
-                # En modo local se abre con el texto de prueba para no llamar al LLM sin querer.
-                index=1 if sesion.sin_login() else 0,
-                help="El texto de prueba sirve para revisar el flujo sin Ollama; no es un análisis.",
-            )
             if st.form_submit_button("Generar", type="primary", icon=":material/slideshow:"):
                 creado = llamar(
                     backend.crear,
@@ -97,7 +85,7 @@ if "analista" in usuario.roles:
                         "corte": corte,
                         "mob_min": mob[0],
                         "mob_max": mob[1],
-                        "redaccion": redaccion,
+                        "redaccion": pres.redaccion_activa(),
                         "presentado_por": presentador,
                     },
                 )
@@ -130,7 +118,7 @@ if "analista" in usuario.roles:
                         "motivo": motivo.strip(),
                         "formato": formato,
                         "corte": cortes[0],
-                        "redaccion": "plantilla" if sesion.sin_login() else "llm",
+                        "redaccion": pres.redaccion_activa(),
                         "presentado_por": presentador,
                         **defecto_base,
                     },
@@ -143,7 +131,7 @@ st.divider()
 st.subheader("Tus trabajos")
 trabajos = llamar(backend.listar)
 if not trabajos:
-    st.info("Todavía no hay presentaciones. Genera la primera arriba.", icon=":material/info:")
+    st.info("Aún no tienes documentos. Genera el primero arriba.", icon=":material/info:")
     st.stop()
 
 ids = [t["id"] for t in trabajos]
@@ -180,8 +168,8 @@ with st.container(border=True):
             avance = min(max(float(actual.get("avance") or 0.0), 0.02), 0.98)
             st.progress(avance, text=f"{actual.get('paso') or 'Iniciando el agente'}…")
             st.caption(
-                "El agente calcula, grafica, redacta y verifica. Con el LLM tarda unos minutos; "
-                "la página se actualiza sola."
+                "Estamos preparando tu documento. Puede tardar unos minutos; esta página se "
+                "actualiza sola."
             )
 
         esperar()
@@ -190,10 +178,16 @@ with st.container(border=True):
     if trabajo["estado"] == "error":
         error = trabajo.get("error") or {}
         st.error(
-            f"**{error.get('codigo', 'E-GRA-001')}** en `{error.get('origen', 'grafo')}`: "
-            f"{error.get('mensaje', 'el flujo se detuvo')}",
+            "No se pudo generar el documento. Inténtalo de nuevo; si vuelve a fallar, avisa "
+            "al equipo con el detalle de abajo.",
             icon=":material/error:",
         )
+        with st.expander("Detalle técnico"):
+            st.code(
+                f"{error.get('codigo', 'E-GRA-001')} en {error.get('origen', 'grafo')}: "
+                f"{error.get('mensaje', 'el flujo se detuvo')}",
+                language=None,
+            )
 
     # --- Verificación ------------------------------------------------------------------------
     verificacion = trabajo.get("verificacion")
@@ -207,16 +201,14 @@ with st.container(border=True):
                         "0 discrepancias"
                         if discrepancias == 0
                         else f"{discrepancias} discrepancias",
-                        "RB-06: cada número del deck contra el cálculo",
+                        "cada número del documento contra el cálculo",
                     ),
                     tema.kpi(
                         "Cifras revisadas",
                         str(verificacion.get("cifras_encontradas", "—")),
                         f"esperadas {verificacion.get('cifras_esperadas', '—')}",
                     ),
-                    tema.kpi(
-                        "Miniaturas", str(trabajo.get("miniaturas", 0)), "una por diapositiva"
-                    ),
+                    tema.kpi("Miniaturas", str(trabajo.get("miniaturas", 0)), "una por página"),
                 ]
             )
         )
@@ -244,7 +236,7 @@ with st.container(border=True):
                 icon=":material/picture_as_pdf:",
             )
         elif trabajo["publicado"]:
-            columnas[1].caption("Sin PDF: la conversión necesita el sandbox con LibreOffice.")
+            columnas[1].caption("El PDF no está disponible por ahora.")
 
     if trabajo.get("miniaturas"):
         # Abierto solo cuando el analista las necesita para decidir; en un trabajo ya
@@ -260,8 +252,7 @@ with st.container(border=True):
                 )
     elif trabajo["estado"] == "aprobacion_publicacion":
         st.caption(
-            "Sin miniaturas: se generan en el sandbox (LibreOffice y pdftoppm). Descarga el "
-            "borrador para revisarlo."
+            "La vista previa no está disponible por ahora. Descarga el borrador para revisarlo."
         )
 
     # --- Skill propuesta (S-09: la aprueba lider_riesgo) ---------------------------------------
@@ -286,7 +277,7 @@ with st.container(border=True):
                 "ejemplo; si la aprueba, tu documento se genera solo."
                 if base_pedida
                 else "El paquete trae campos o categorías que la skill no conocía. Un líder de "
-                "riesgo revisa el diff y el deck de ejemplo; si la aprueba, la presentación sigue sola.",
+                "riesgo revisa los cambios y el documento de ejemplo; si la aprueba, tu documento sigue solo.",
                 icon=":material/gavel:",
             )
         deck = pendiente.get("deck_ejemplo") or {}
@@ -299,7 +290,7 @@ with st.container(border=True):
         discrepancias = (deck.get("verificacion") or {}).get("discrepancias")
         if deck.get("archivo"):
             st.download_button(
-                f"Descargar deck de ejemplo ({discrepancias} discrepancias)",
+                "Descargar documento de ejemplo",
                 data=llamar(backend.archivo, trabajo["id"], "ejemplo"),
                 file_name=deck["archivo"],
                 mime=pres.MIME[pres.extension(deck["archivo"])],

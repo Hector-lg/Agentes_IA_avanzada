@@ -8,6 +8,7 @@ Las dos variantes devuelven los mismos diccionarios (`basecards.api.rutas_presen
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -179,6 +180,15 @@ MIME = {
 }
 
 
+def redaccion_activa() -> str:
+    """``llm`` siempre; ``PORTAL_REDACCION_PRUEBA=1`` usa el texto de prueba (solo desarrollo).
+
+    No hay selector en la página: el empleado siempre recibe la redacción del LLM.
+    """
+    activa = os.environ.get("PORTAL_REDACCION_PRUEBA", "").strip().lower() in {"1", "true", "si"}
+    return "plantilla" if activa else "llm"
+
+
 def nombre_skill(skill: dict[str, Any]) -> str:
     """Cómo se ve una skill en el selector; las de reporte Word lo dicen."""
     base = f"{skill['nombre']} {skill.get('version') or ''}".strip()
@@ -235,5 +245,6 @@ __all__ = [
     "etiqueta",
     "filas_verificacion",
     "puede_decidir",
+    "redaccion_activa",
     "servicio_local",
 ]

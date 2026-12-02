@@ -111,32 +111,39 @@ nombre del CSV dice "sintetica", el inicio lo marca con el chip **Datos sintéti
 
 **Documentos (E6).** El analista elige una skill aprobada, el corte, la cohorte y el rango de MOB,
 y da clic en **Generar**. El agente de presentaciones corre en segundo plano: calcula las métricas
-con el DSL de la skill (DuckDB), arma las gráficas, redacta con marcadores, ensambla el .pptx y
-verifica cada cifra. Solo con 0 discrepancias llega a **Espera tu aprobación**: ahí se ven el
-reporte de verificación, las miniaturas (si hay sandbox) y el botón para descargar el borrador.
-**Aprobar** publica el archivo (y el PDF, si hay sandbox); **Pedir ajustes** y **Rechazar** lo
-dejan como borrador. Solo quien generó el archivo decide su publicación. Las skills nuevas las
-aprueba lider_riesgo (S-09), en la misma página.
+con el DSL de la skill (DuckDB), arma las gráficas, redacta con marcadores, ensambla el `.pptx` o
+el reporte Word y verifica cada cifra. Solo con 0 discrepancias llega a **Espera tu aprobación**:
+ahí se ven el reporte de verificación, las miniaturas (si hay sandbox) y el botón para descargar
+el borrador. **Aprobar** publica el archivo (y el PDF, si hay sandbox); **Pedir ajustes** y
+**Rechazar** lo dejan como borrador. Solo quien generó el archivo decide su publicación. Las skills
+nuevas las aprueba `lider_riesgo` (S-09), en la misma página.
 
-- Con login, la página llama a /presentaciones de la API con el token. En modo local
-  (PORTAL_SIN_LOGIN=1) corre el mismo servicio dentro del portal.
-- **Redacción.** "LLM local de la plataforma" usa OLLAMA_BASE_URL; "Texto de prueba (sin LLM)"
-  pone un texto fijo sin cifras para revisar el flujo sin Ollama. El deck queda marcado con el chip
+La página tiene dos pestañas, **Generar documento** y **Pedir una skill nueva**, y debajo
+**Tus trabajos**: el último trabajo se ve en un recuadro propio y sus miniaturas solo se abren
+cuando hay que decidir si se publica.
+
+- Con login, la página llama a `/presentaciones` de la API con el token. En modo local
+  (`PORTAL_SIN_LOGIN=1`) corre el mismo servicio dentro del portal.
+- **Redacción.** Siempre la hace el LLM de la plataforma (`OLLAMA_BASE_URL`); la página no ofrece
+  otra opción. Para revisar el flujo sin Ollama (solo desarrollo) se arranca con
+  `PORTAL_REDACCION_PRUEBA=1`, que pone un texto fijo sin cifras; esos trabajos llevan el chip
   **Texto de prueba**.
-- Los archivos quedan en rtefactos/presentaciones/{user_id}/{trabajo}/ (BASECARDS_ARTEFACTOS_DIR),
-  con el borrador, las gráficas, lo publicado y 	rabajo.json. No se versionan.
+- Los archivos quedan en `artefactos/presentaciones/{user_id}/{trabajo}/`
+  (`BASECARDS_ARTEFACTOS_DIR`), con el borrador, las gráficas, lo publicado y `trabajo.json`.
+  No se versionan.
 - **Presentación o reporte Word.** Cada skill declara su formato en `salidas`. Las de reporte
-  (por ejemplo `reporte-cosechas`) aparecen en el selector como "reporte Word" y generan un `.docx`
-  con portada, resumen, una sección por gráfica o tabla (cada gráfica con la tabla de sus datos,
-  para verificar cada cifra) y siguientes pasos. El botón de descarga dice `.pptx` o `.docx`.
-- **Pedir una skill nueva.** El apartado cerrado "Pedir una skill nueva" pide la skill base, un
-  nombre, el formato y para qué se necesita. Se crea un borrador en `skills/borradores/{user_id}/`
-  y entra al flujo de siempre: pruebas de la skill, documento de ejemplo, aprobación del
-  `lider_riesgo` (que no puede ser quien la pidió) y, si la aprueba, la skill queda en
-  `aprobadas/` con su etiqueta `skill/<nombre>@1.0.0` y se genera tu documento para publicarlo.
+  (por ejemplo `reporte-cosechas`) aparecen en el selector como "reporte Word" y generan un
+  `.docx` con portada (con el logo y quién presenta), resumen, una sección por gráfica o tabla
+  (cada gráfica con la tabla de sus datos, para verificar cada cifra), conclusiones y siguientes
+  pasos. El botón de descarga dice `.pptx` o `.docx`.
+- **Pedir una skill nueva.** La pestaña pide la skill base, un nombre, el formato y para qué se
+  necesita. Se crea un borrador en `skills/borradores/{user_id}/` y entra al flujo de siempre:
+  pruebas de la skill, documento de ejemplo, aprobación del `lider_riesgo` (que no puede ser quien
+  la pidió) y, si la aprueba, la skill queda en `aprobadas/` con su etiqueta
+  `skill/<nombre>@1.0.0` y se genera tu documento para publicarlo.
 - **Miniaturas y PDF.** Salen del sandbox sin red (`soffice` y `pdftoppm`). Se construye una vez con
   `docker build -t bc/sandbox:0.1.0 infra/sandbox` y se activa con `BASECARDS_SANDBOX=docker`.
-  Sin sandbox, la página lo dice y el `.pptx` se descarga igual.
+  Sin sandbox, la página lo avisa y el archivo se descarga igual.
 - Las pausas viven en el checkpointer del proceso: si se reinicia la API (o el portal en modo
   local), un trabajo pendiente ya no se puede aprobar y hay que generarlo otra vez.
 

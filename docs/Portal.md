@@ -82,6 +82,17 @@ Cuando el token vence, el portal muestra "Tu sesión terminó" con el botón **E
 cierra la sesión de Keycloak y regresa a la pantalla de login. **Salir** hace lo mismo: el cliente
 permite `/oauth2callback` como regreso después de cerrar sesión (`post.logout.redirect.uris`).
 
+### Pantallas de entrada
+
+La entrada al portal (Entrar, "Tu sesión terminó" y el aviso de login sin configurar) y la página de
+login de Keycloak tienen el mismo diseño, el de la App Banamex: fondo blanco, logo arriba, el nombre
+del portal, campos con línea inferior, botón rojo en píldora y el símbolo grande en la esquina
+inferior derecha. La del portal está en `basecards.portal.tema.entrada`; la de Keycloak es el tema
+`basecards` (`infra/keycloak/themes/basecards/login`), que el realm usa como `loginTheme` y Compose
+monta en `/opt/keycloak/themes`. Ese tema hereda las plantillas de `keycloak`, cambia solo los
+estilos y pone los textos en español (`defaultLocale` `es`). En modo desarrollo Keycloak no cachea
+el tema: un cambio al CSS se ve al recargar la página.
+
 ### Usuarios de prueba
 
 Keycloak carga el realm `infra/keycloak/realm-basecards.json` **cada vez que arranca**

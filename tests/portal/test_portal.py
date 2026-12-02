@@ -84,6 +84,9 @@ def test_sin_entrar_solo_ofrece_el_login(portal):
     assert not at.exception
     assert [b.label for b in at.button] == ["Entrar"]
     assert not at.subheader
+    # Pantalla de entrada con el diseño de la App Banamex: logo, nombre y símbolo de fondo.
+    entrada = "".join(h.proto.body for h in at.get("html"))
+    assert 'class="bc-entrada"' in entrada and "--bc-simbolo" in entrada
 
 
 def test_sin_login_configurado_explica_como_arrancarlo(portal):

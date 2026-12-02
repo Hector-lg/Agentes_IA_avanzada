@@ -8,8 +8,11 @@ Todo texto que llega de los datos pasa por `html.escape`.
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Iterable
+from functools import cache
 from html import escape
+from pathlib import Path
 
 import streamlit as st
 
@@ -191,6 +194,63 @@ h1, h2, h3 {{ color: {TINTA}; letter-spacing: -0.01em; }}
   [data-testid="stMainBlockContainer"] h1 {{ font-size: 1.6rem; }}
 }}
 """
+
+
+RECURSOS = Path(__file__).resolve().parents[3] / "dashboard" / "recursos"
+
+# Pantalla de entrada (Entrar, sesión vencida, login sin configurar): fondo blanco como la App
+# Banamex, logo arriba, el nombre del portal, campos y botón en una columna angosta y el símbolo
+# grande en la esquina inferior derecha. La misma composición tiene el login de Keycloak
+# (tema `basecards` en infra/keycloak/themes).
+CSS_ENTRADA = f"""
+[data-testid="stApp"], [data-testid="stHeader"] {{ background: #fff; }}
+[data-testid="stApp"]::after {{
+  content: ""; position: fixed; right: -70px; bottom: -80px; width: 420px; height: 408px;
+  background: var(--bc-simbolo) no-repeat center / contain; pointer-events: none; z-index: 0;
+}}
+[data-testid="stApp"] [data-testid="stMainBlockContainer"] {{
+  max-width: 460px; padding-top: 14vh; position: relative; z-index: 1;
+}}
+.bc-entrada img {{ height: 44px; width: auto; display: block; margin-bottom: 18px; }}
+.bc-entrada h1 {{
+  font-size: 1.7rem !important; font-weight: 700; color: {TINTA} !important; margin: 0; padding: 0;
+}}
+.bc-entrada .bc-entrada-ceja {{ color: {SUAVE}; font-size: 0.95rem; margin: 4px 0 28px; }}
+.bc-entrada p {{ color: {TEXTO}; font-size: 1rem; line-height: 1.5; }}
+.st-key-bc-entrada-boton button {{ min-height: 48px; font-weight: 700; }}
+.bc-entrada-pie {{ color: {SUAVE}; font-size: 0.8rem; margin-top: 28px; }}
+@media (max-width: 640px) {{
+  [data-testid="stApp"]::after {{ width: 260px; height: 252px; right: -60px; bottom: -60px; }}
+  [data-testid="stApp"] [data-testid="stMainBlockContainer"] {{ padding-top: 8vh; }}
+}}
+"""
+
+
+@cache
+def _data_uri(nombre: str) -> str:
+    datos = base64.b64encode((RECURSOS / nombre).read_bytes()).decode("ascii")
+    return f"data:image/png;base64,{datos}"
+
+
+def entrada(
+    titulo: str, texto_entrada: str, ceja: str = "Agentes de analítica · Data Science Cards"
+) -> None:
+    """Encabezado de la pantalla de entrada con el diseño de la App Banamex."""
+    simbolo = _data_uri("banamex_simbolo_grande.png")
+    st.html(
+        f"<style>{CSS_ENTRADA}"
+        f'[data-testid="stApp"] {{ --bc-simbolo: url("{simbolo}"); }}</style>'
+        f'<div class="bc-entrada"><img src="{_data_uri("banamex_logo.png")}" alt="Banamex">'
+        f'<h1>{texto(titulo)}</h1><div class="bc-entrada-ceja">{texto(ceja)}</div>'
+        f"<p>{texto(texto_entrada)}</p></div>"
+    )
+
+
+def pie_entrada() -> None:
+    st.html(
+        '<div class="bc-entrada-pie">Uso interno de la plataforma Base Cards. Si no tienes '
+        "usuario, pídelo a quien la administra.</div>"
+    )
 
 
 def aplicar() -> None:

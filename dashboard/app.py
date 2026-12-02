@@ -43,17 +43,20 @@ def login_configurado() -> bool:
 
 
 def entrar() -> None:
-    st.title("Base Cards")
-    st.write(
-        "Portal de analítica y agentes sobre el cubo Base Cards. "
-        "Entra con tu usuario de la plataforma."
+    tema.entrada(
+        "Base Cards",
+        "Portal de analítica y agentes sobre el cubo Base Cards. Entra con tu usuario de la "
+        "plataforma.",
     )
-    if st.button("Entrar", type="primary", icon=":material/login:"):
+    if st.button(
+        "Entrar", type="primary", icon=":material/login:", key="bc-entrada-boton", width="stretch"
+    ):
         st.login()
+    tema.pie_entrada()
 
 
 def configurar_login() -> None:
-    st.title("Base Cards")
+    tema.entrada("Base Cards", "El portal todavía no puede pedir tu usuario.")
     st.error(
         "El login no está configurado. Arranca el portal con `python -m basecards.portal`, que "
         "toma `OIDC_CLIENT_SECRET` y `STREAMLIT_COOKIE_SECRET` del `.env`. Para probarlo solo en "
@@ -63,13 +66,20 @@ def configurar_login() -> None:
 
 
 def sesion_vencida() -> None:
-    st.title("Tu sesión terminó")
-    st.write(
+    tema.entrada(
+        "Tu sesión terminó",
         "La sesión dura una jornada de trabajo. Entra otra vez con tu usuario; los documentos y "
-        "trabajos que dejaste siguen en el servidor."
+        "trabajos que dejaste siguen en el servidor.",
     )
-    if st.button("Entrar de nuevo", type="primary", icon=":material/login:"):
+    if st.button(
+        "Entrar de nuevo",
+        type="primary",
+        icon=":material/login:",
+        key="bc-entrada-boton",
+        width="stretch",
+    ):
         st.logout()
+    tema.pie_entrada()
 
 
 def sin_acceso() -> None:
@@ -142,10 +152,8 @@ else:
 
 tema.aplicar()
 if usuario is not None and sesion.vencida(usuario):
-    st.logo(RECURSOS / "banamex_logo.png", size="large")
     st.navigation([st.Page(sesion_vencida, title="Entrar", icon=":material/login:")]).run()
-elif usuario is None:
-    st.logo(RECURSOS / "banamex_logo.png", size="large")  # sin barra lateral: fondo claro
+elif usuario is None:  # la pantalla de entrada lleva su propio logo
     pagina = entrar if configurado else configurar_login
     st.navigation([st.Page(pagina, title="Entrar", icon=":material/login:")]).run()
 else:

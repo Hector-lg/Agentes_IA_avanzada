@@ -229,7 +229,8 @@ def _fabrica_llm(redaccion: Redaccion) -> Callable[[int], Any]:
     def crear(_num_ctx: int) -> Any:
         from basecards.plataforma.llm import crear_chat_model
 
-        return crear_chat_model()
+        # Alguien espera el documento: entra a la cola como presentación, no en segundo plano.
+        return crear_chat_model(prioridad="presentacion")
 
     return crear
 

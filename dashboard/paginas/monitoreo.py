@@ -98,10 +98,13 @@ fig = px.bar(
     x="Intervalo",
     y="Llamadas",
     color="Agente",
+    barmode="group",
+    text_auto=True,
     color_discrete_sequence=COLORES,
     labels={"Intervalo": "", "Llamadas": "Peticiones"},
 )
-fig.update_layout(height=320, legend={"orientation": "h", "y": -0.2, "title": ""}, bargap=0.15)
+fig.update_traces(textposition="outside", cliponaxis=False)
+fig.update_layout(height=340, legend={"orientation": "h", "y": -0.2, "title": ""}, bargap=0.2)
 fig.update_xaxes(tickformat=EJE_X)
 st.plotly_chart(fig, key="mon_barras")
 

@@ -157,7 +157,8 @@ La barra lateral lleva el logo de Banamex y, debajo, un menú con una entrada po
 - **Actividad reciente.** Lo que publicó cada etapa (ingesta, validación, champion y scoring), con
   la huella SHA-256 del archivo.
 - **Servicios.** `/health` de la plataforma y `/salud` del MPDC, que no piden JWT. **Tu sesión**
-  confirma que la API acepta el token del usuario (`GET /modelo`, que sí lo pide).
+  confirma que la API acepta el token del usuario (`GET /modelo`, que sí lo pide). Solo lo ve el
+  rol `admin` (`sesion.SERVICIOS`): es información técnica para quien administra la plataforma.
 
 Con el corte real, K-01 tarda ~0.2 s y da 24 hallazgos (1 crítica, 2 alta y 21 media). Si el
 nombre del CSV dice "sintetica", el inicio lo marca con el chip **Datos sintéticos**.
@@ -244,9 +245,10 @@ periodo elegido (últimas 24 horas, 7 días, 30 días o todo):
 
 - Indicadores: peticiones, tokens procesados (entrada y salida), tiempo de respuesta p50 y p95 y
   tasa de error.
-- Peticiones por hora o por día, apiladas por agente, y las series de tiempo de respuesta y de
+- Peticiones por hora o por día, con una barra por agente, y las series de tiempo de respuesta y de
   tokens.
-- Desglose por agente (Copiloto, Documentos, Agente de Soporte, tareas en segundo plano) y por
+- Desglose por agente (Copiloto, Presentaciones y documentos, Soporte (tickets) y tareas en segundo
+  plano) y por
   modelo, y la lista de peticiones con error.
 
 La fuente es el archivo de `METRICAS_LLM`: `ChatConSemaforo` (`basecards.plataforma.llm`) agrega

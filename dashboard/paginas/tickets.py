@@ -10,12 +10,41 @@ from __future__ import annotations
 
 import os
 
+import pandas as pd
 import streamlit as st
 
 from basecards.portal import sesion, soporte_vista, tema
 
 ORDEN_PRIO = {"critica": 0, "alta": 1, "media": 2, "baja": 3, "info": 4}
 TONO_PRIO = tema.TONO_SEVERIDAD
+NOMBRE_PRIO = {
+    "critica": "Crítica",
+    "alta": "Alta",
+    "media": "Media",
+    "baja": "Baja",
+    "info": "Info",
+}
+NOMBRE_ESTADO = {"abierto": "Abierto", "en_revision": "En revisión", "cerrado": "Cerrado"}
+NOMBRE_FEEDBACK = {"util": "Útil", "no_util": "No útil"}
+
+
+def _celda(valor: object) -> str:
+    if isinstance(valor, str):
+        return valor
+    if valor is None or pd.isna(valor):
+        return ""
+    return str(valor)
+
+
+def _indice_elegido(estado: object, predeterminado: int | None) -> int | None:
+    filas = getattr(getattr(estado, "selection", None), "rows", None) or []
+    if filas:
+        return int(filas[0])
+    return predeterminado
+
+
+def _tono_estado(estado: str) -> str:
+    return "menta" if estado == "cerrado" else "cielo"
 
 
 @st.cache_data(ttl=60, show_spinner="Calculando hallazgos K-01…")
@@ -24,6 +53,7 @@ def cargar_hallazgos(corte: int):
 
 
 usuario: sesion.Usuario | None = st.session_state.get("usuario")
+st.html("<style>[data-testid='stMainBlockContainer']{max-width:1680px;}</style>")
 st.title("Tickets")
 st.caption(
     "Agente de Soporte (E3→E4): cohortes fuera de la curva esperada, diagnóstico determinista "
@@ -87,15 +117,36 @@ with tab_hallazgos:
         vista["severidad"] = vista["severidad"].map(
             lambda s: soporte_vista.NOMBRE_SEVERIDAD.get(s, s)
         )
-        st.dataframe(
+        evento_hallazgos = st.dataframe(
             vista,
             hide_index=True,
             width="stretch",
+            on_select="rerun",
+            selection_mode="single-row",
+            key="bc-hallazgos",
             column_config={
-                "monto_ncl": st.column_config.NumberColumn("Monto NCL", format="$%.0f"),
-                "descripcion": st.column_config.TextColumn("Descripción", width="large"),
+                "hallazgo_id": st.column_config.TextColumn("Hallazgo", width=180),
+                "regla": st.column_config.TextColumn("Regla", width=90),
+                "severidad": st.column_config.TextColumn("Severidad", width=110),
+                "descripcion": st.column_config.TextColumn("Descripción", width=520),
+                "filas": st.column_config.NumberColumn("Filas", width=80),
+                "monto_ncl": st.column_config.NumberColumn("Monto NCL", format="$%.0f", width=130),
+                "vintage": st.column_config.TextColumn("Vintage", width=120),
+                "strategy": st.column_config.TextColumn("Strategy", width=140),
+                "mob": st.column_config.TextColumn("MOB", width=70),
+                "indicador": st.column_config.TextColumn("Indicador", width=130),
             },
         )
+        elegido = _indice_elegido(evento_hallazgos, None)
+        if elegido is not None and 0 <= elegido < len(tabla):
+            fila = tabla.iloc[elegido]
+            descripcion = _celda(fila["descripcion"]) or "Sin descripción"
+            st.html(
+                '<div class="bc-card bc-lectura">'
+                f'<p class="bc-ceja">{tema.texto(_celda(fila["hallazgo_id"]))}</p>'
+                f'<p class="bc-issue-texto">{tema.texto(descripcion)}</p>'
+                "</div>"
+            )
     if st.button(
         "Generar / actualizar tickets",
         type="primary",
@@ -126,45 +177,67 @@ with tab_tickets:
             icon=":material/info:",
         )
     else:
-        st.dataframe(
+        evento_tickets = st.dataframe(
             soporte_vista.filas_tickets(tickets),
             hide_index=True,
             width="stretch",
+            on_select="rerun",
+            selection_mode="single-row",
+            key="bc-tickets",
             column_config={
-                "causa": st.column_config.TextColumn("Causa probable", width="medium"),
-                "solucion": st.column_config.TextColumn("Solución", width="medium"),
+                "ticket_id": st.column_config.TextColumn("Clave", width=150),
+                "prioridad": st.column_config.TextColumn("Prioridad", width=110),
+                "estado": st.column_config.TextColumn("Estado", width=130),
+                "regla": st.column_config.TextColumn("Regla", width=90),
+                "titulo": st.column_config.TextColumn("Título", width=360),
+                "confianza": st.column_config.NumberColumn("Confianza", format="%.3f", width=110),
+                "causa": st.column_config.TextColumn("Causa probable", width=320),
+                "solucion": st.column_config.TextColumn("Solución", width=320),
+                "feedback": st.column_config.TextColumn("Feedback", width=110),
+                "hallazgo_id": st.column_config.TextColumn("Hallazgo", width=180),
             },
         )
-        st.markdown("#### Detalle y feedback")
-        for t in tickets:
-            chips = [
-                (t.prioridad, TONO_PRIO.get(t.prioridad, "gris")),
-                (t.estado, "cielo" if t.estado != "cerrado" else "gris"),
-            ]
-            if t.feedback:
-                chips.append((t.feedback, "menta" if t.feedback == "util" else "rosa"))
-            with st.expander(f"{t.ticket_id} · {t.titulo}", expanded=t.prioridad in {"critica", "alta"}):
-                st.html(tema.chips(chips))
-                st.write(t.descripcion)
-                if t.causa_probable:
-                    st.markdown(f"**Causa probable:** {t.causa_probable}")
-                if t.solucion_sugerida:
-                    st.markdown(f"**Solución sugerida:** {t.solucion_sugerida}")
-                st.caption(f"Confianza {t.confianza:.2f} · hallazgo `{t.hallazgo_id}`")
-                b1, b2, b3 = st.columns(3)
-                if b1.button("Útil", key=f"util-{t.ticket_id}", icon=":material/thumb_up:"):
-                    caja.registrar_feedback(t.ticket_id, "util")
-                    st.rerun()
-                if b2.button("No útil", key=f"no-{t.ticket_id}", icon=":material/thumb_down:"):
-                    caja.registrar_feedback(t.ticket_id, "no_util")
-                    st.rerun()
-                if b3.button(
-                    "Cerrar ticket",
-                    key=f"cerrar-{t.ticket_id}",
-                    disabled=t.estado == "cerrado",
-                ):
-                    caja.ticket_actualizar_campos(t.ticket_id, estado="cerrado")
-                    st.rerun()
+        indice = _indice_elegido(evento_tickets, 0)
+        if indice is None or not 0 <= indice < len(tickets):
+            indice = 0
+        t = tickets[indice]
+        st.html(
+            tema.incidencia(
+                t.ticket_id,
+                t.titulo,
+                [
+                    (NOMBRE_PRIO.get(t.prioridad, t.prioridad), TONO_PRIO.get(t.prioridad, "gris")),
+                    (NOMBRE_ESTADO.get(t.estado, t.estado), _tono_estado(t.estado)),
+                ],
+                [
+                    ("Descripción", t.descripcion),
+                    ("Causa probable", t.causa_probable or ""),
+                    ("Solución sugerida", t.solucion_sugerida or ""),
+                ],
+                [
+                    ("Prioridad", NOMBRE_PRIO.get(t.prioridad, t.prioridad)),
+                    ("Estado", NOMBRE_ESTADO.get(t.estado, t.estado)),
+                    ("Confianza", f"{t.confianza:.2f}"),
+                    ("Regla", t.regla_id),
+                    ("Hallazgo", t.hallazgo_id),
+                    ("Feedback", NOMBRE_FEEDBACK.get(t.feedback or "", "—")),
+                ],
+            )
+        )
+        b1, b2, b3 = st.columns(3)
+        if b1.button("Útil", key=f"util-{t.ticket_id}", icon=":material/thumb_up:"):
+            caja.registrar_feedback(t.ticket_id, "util")
+            st.rerun()
+        if b2.button("No útil", key=f"no-{t.ticket_id}", icon=":material/thumb_down:"):
+            caja.registrar_feedback(t.ticket_id, "no_util")
+            st.rerun()
+        if b3.button(
+            "Cerrar ticket",
+            key=f"cerrar-{t.ticket_id}",
+            disabled=t.estado == "cerrado",
+        ):
+            caja.ticket_actualizar_campos(t.ticket_id, estado="cerrado")
+            st.rerun()
 
 with tab_dictamen:
     st.subheader("Dictamen apto / no apto")

@@ -177,6 +177,39 @@ h1, h2, h3 {{ color: {TINTA}; letter-spacing: -0.01em; }}
 .bc-tabla td:first-child {{ white-space: nowrap; color: {SUAVE}; }}
 .bc-tabla code {{ font-size: 0.78rem; color: {TINTA}; background: none; }}
 
+/* Incidencia (bandeja tipo Jira): lozenge corto, cuerpo y ficha lateral */
+.bc-lozenge {{
+  display: inline-block; border-radius: 3px; font-size: 0.72rem; font-weight: 700;
+  letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 8px;
+  white-space: nowrap; vertical-align: middle;
+}}
+.bc-lozenges {{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }}
+.bc-issue {{
+  display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 8px 28px;
+  background: #fff; border: 1px solid {BORDE}; border-radius: 16px; padding: 20px 24px;
+  margin-top: 16px;
+}}
+.bc-issue-clave {{
+  margin: 0; font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.82rem; font-weight: 700; color: {AGUA};
+}}
+.bc-issue h3 {{ font-size: 1.35rem; margin: 4px 0 0; padding: 0; }}
+.bc-issue-bloque {{ margin-top: 16px; }}
+.bc-issue-texto {{ margin: 0; color: {TEXTO}; line-height: 1.55; white-space: pre-wrap; }}
+.bc-ficha {{ border-left: 1px solid {BORDE}; padding-left: 20px; }}
+.bc-ficha dl {{ margin: 0; }}
+.bc-ficha dt {{
+  font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: {SUAVE}; margin-top: 12px;
+}}
+.bc-ficha dt:first-child {{ margin-top: 0; }}
+.bc-ficha dd {{ margin: 2px 0 0; color: {TINTA}; font-weight: 600; }}
+.bc-lectura {{ margin-top: 16px; }}
+@media (max-width: 800px) {{
+  .bc-issue {{ grid-template-columns: 1fr; }}
+  .bc-ficha {{ border-left: 0; border-top: 1px solid {BORDE}; padding: 12px 0 0; }}
+}}
+
 /* Acciones con forma de botón (enlaces de página): contorno y principal */
 .st-key-bc-boton-sec a, .st-key-bc-boton-pri a {{
   justify-content: center; border-radius: 24px; padding: 9px 18px; border: 1.5px solid {TINTA};
@@ -213,6 +246,42 @@ def insignia(etiqueta: str, tono: str = "gris") -> str:
 def chips(pares: Iterable[tuple[str, str]]) -> str:
     """Fila de chips alineada a la derecha: [(etiqueta, tono)]."""
     return '<div class="bc-chips">' + "".join(chip(e, t) for e, t in pares) + "</div>"
+
+
+def lozenge(etiqueta: str, tono: str = "gris") -> str:
+    """Prioridad o estado en rectángulo corto, como el status de una incidencia."""
+    return f'<span class="bc-lozenge bc-t-{tono}">{texto(etiqueta)}</span>'
+
+
+def incidencia(
+    clave: str,
+    titulo: str,
+    lozenges: Iterable[tuple[str, str]],
+    bloques: Iterable[tuple[str, str]],
+    ficha: Iterable[tuple[str, str]],
+) -> str:
+    """Panel de una incidencia: clave, título, lozenges, bloques de texto y ficha lateral.
+
+    Los bloques vacíos no se pintan. Todo texto de datos pasa por `texto`.
+    """
+    marcas = "".join(lozenge(etiqueta, tono) for etiqueta, tono in lozenges)
+    cuerpo = "".join(
+        '<div class="bc-issue-bloque">'
+        f'<p class="bc-ceja">{texto(ceja)}</p>'
+        f'<p class="bc-issue-texto">{texto(cuerpo_txt)}</p></div>'
+        for ceja, cuerpo_txt in bloques
+        if str(cuerpo_txt or "").strip()
+    )
+    datos = "".join(
+        f"<dt>{texto(campo)}</dt><dd>{texto(valor)}</dd>" for campo, valor in ficha
+    )
+    return (
+        '<article class="bc-issue"><div class="bc-issue-main">'
+        f'<p class="bc-issue-clave">{texto(clave)}</p><h3>{texto(titulo)}</h3>'
+        f'<div class="bc-lozenges">{marcas}</div>{cuerpo}</div>'
+        f'<aside class="bc-ficha"><p class="bc-ceja">Detalles</p><dl>{datos}</dl></aside>'
+        "</article>"
+    )
 
 
 def marca(titulo: str = "Agentes", subtitulo: str = "") -> str:

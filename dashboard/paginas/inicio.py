@@ -2,8 +2,8 @@
 
 Corre dentro del portal (`python -m basecards.portal`). Las cifras salen de
 `basecards.portal.resumen` y `basecards.portal.estado`; esta página solo las acomoda con las
-piezas de `basecards.portal.tema`. Con un usuario que entró por Keycloak, también confirma que
-la API acepta su token.
+piezas de `basecards.portal.tema`. Al rol `admin` le muestra además el estado de los servicios y
+si la API acepta su token; los demás roles no lo ven.
 """
 
 from __future__ import annotations
@@ -289,4 +289,5 @@ if r.tickets_abiertos and usuario is not None and usuario.puede("tickets"):
         "paginas/tickets.py", label="Ver tickets (E4)", icon=":material/confirmation_number:"
     )
 der.html(actividad(r))
-servicios(cargar_salud(), usuario.token if usuario else "")
+if sesion.ve_servicios(usuario):
+    servicios(cargar_salud(), usuario.token)

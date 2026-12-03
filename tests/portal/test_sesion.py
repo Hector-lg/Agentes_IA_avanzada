@@ -185,3 +185,16 @@ def test_sesion_vencida(exp, vencida):
 def test_sin_token_o_ilegible():
     assert sesion.vencida(_con_token(""), ahora=1_000) is False  # modo local
     assert sesion.vencida(_con_token("basura"), ahora=1_000) is False  # lo decide la API
+
+
+def test_solo_admin_ve_los_servicios_de_la_plataforma():
+    ven = {
+        rol
+        for rol in ("analista", "dueno_datos", "lider_riesgo", "admin", "auditor")
+        if sesion.ve_servicios(sesion.Usuario("u", "u", (rol,), "riesgo"))
+    }
+    assert ven == {"admin"}
+    assert not sesion.ve_servicios(None)
+    # Modo local: "local" tiene admin y lo ve; "local-lider" no.
+    assert sesion.ve_servicios(sesion.USUARIO_LOCAL)
+    assert not sesion.ve_servicios(sesion.USUARIO_LIDER_LOCAL)

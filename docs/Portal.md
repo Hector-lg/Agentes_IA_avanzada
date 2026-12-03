@@ -157,7 +157,8 @@ La barra lateral lleva el logo de Banamex y, debajo, un menú con una entrada po
 - **Actividad reciente.** Lo que publicó cada etapa (ingesta, validación, champion y scoring), con
   la huella SHA-256 del archivo.
 - **Servicios.** `/health` de la plataforma y `/salud` del MPDC, que no piden JWT. **Tu sesión**
-  confirma que la API acepta el token del usuario (`GET /modelo`, que sí lo pide).
+  confirma que la API acepta el token del usuario (`GET /modelo`, que sí lo pide). Solo lo ve el
+  rol `admin` (`sesion.SERVICIOS`): es información técnica para quien administra la plataforma.
 
 Con el corte real, K-01 tarda ~0.2 s y da 24 hallazgos (1 crítica, 2 alta y 21 media). Si el
 nombre del CSV dice "sintetica", el inicio lo marca con el chip **Datos sintéticos**.

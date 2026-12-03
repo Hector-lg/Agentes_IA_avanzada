@@ -115,7 +115,7 @@ def test_inicio_con_el_diseno_del_equipo(portal):
     ):
         assert pieza in html
     assert "Datos sintéticos" not in html
-    assert "**Postgres**" in [m.value for m in at.markdown]
+    assert "**Postgres**" not in [m.value for m in at.markdown]  # el estado técnico es de admin
     assert _enlaces(at) == ["Ver hallazgos E1", "Abrir tickets", *NAV_TABLEROS]
     assert not at.info
 
@@ -138,16 +138,25 @@ def test_usuario_en_la_barra_y_token_a_la_api(portal):
     assert "**Ana Analista**" in [m.value for m in at.sidebar.markdown]
     assert at.sidebar.caption[0].value == "analista · riesgo"
     assert [b.label for b in at.sidebar.button] == ["Salir"]
-    assert "**Tu sesión**" in [m.value for m in at.markdown]
-    assert portal.tokens == ["token-de-ana"]
+    assert "**Tu sesión**" not in [m.value for m in at.markdown]
+    assert portal.tokens == []
     assert not at.warning
+
+
+def test_admin_ve_los_servicios_y_su_token_a_la_api(portal):
+    portal.user = claims("admin")
+    at = portal.run()
+    assert not at.exception
+    textos = [m.value for m in at.markdown]
+    assert "**Postgres**" in textos and "**Tu sesión**" in textos
+    assert portal.tokens == ["token-de-ana"]
 
 
 def test_token_vencido_pide_volver_a_entrar(portal, monkeypatch):
     monkeypatch.setattr(
         cliente, "verificar_token", lambda token, url: ("El token expiró.", "error")
     )
-    portal.user = claims("analista")
+    portal.user = claims("admin")
     at = portal.run()
     assert not at.exception
     assert "La API no aceptó tu token: El token expiró." in at.warning[0].value
@@ -157,7 +166,7 @@ def test_inicio_sin_api_explica_como_levantarla(portal, monkeypatch):
     monkeypatch.setattr(
         estado, "salud_servicios", lambda: {"api": "http://x:1", "plataforma": None, "mpdc": None}
     )
-    portal.user = claims("analista")
+    portal.user = claims("admin")
     at = portal.run()
     assert not at.exception
     assert "La API no responde en http://x:1" in at.info[0].value

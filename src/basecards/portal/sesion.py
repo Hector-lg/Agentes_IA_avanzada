@@ -47,6 +47,11 @@ ACCESO: dict[str, frozenset[str]] = {
 }
 
 
+# Estado técnico de la plataforma (Postgres, Redis, Ollama, MPDC y la validación del token): solo para
+# quien la administra. A los usuarios de negocio no les dice nada que puedan resolver.
+SERVICIOS = frozenset({"admin"})
+
+
 class LoginNoConfigurado(RuntimeError):
     """Faltan las variables con que el portal arma `st.login`."""
 
@@ -61,6 +66,11 @@ class Usuario:
 
     def puede(self, pagina: str) -> bool:
         return bool(set(self.roles) & ACCESO.get(pagina, frozenset()))
+
+
+def ve_servicios(usuario: Usuario | None) -> bool:
+    """El recuadro de servicios del inicio (`SERVICIOS`)."""
+    return usuario is not None and bool(set(usuario.roles) & SERVICIOS)
 
 
 # Modo local (demo): dos personas, porque la plataforma separa funciones. Quien pide una skill

@@ -68,6 +68,7 @@ def test_usuario_desde_claims():
                 "documentos",
                 "copiloto",
                 "auditoria",
+                "monitoreo",
             },
         ),
         (("auditor",), {"inicio", "ingesta", "auditoria"}),

@@ -47,6 +47,7 @@ Las tres abren en `http://localhost:8501`. Los tableros del MPDC siguen corriend
 | `MPDC_DIR_MODELOS` | Bundles del MPDC y `champion.json` | `artefactos/modelos/mpdc` |
 | `PORTAL_API_URL` | API de la plataforma | `http://localhost:8000` |
 | `BANDEJA_TICKETS` | SQLite de la bandeja E4 (Agente de Soporte). En Docker va en el volumen `tickets`, porque `data/` es de solo lectura | `data/tickets/bandeja.sqlite3` |
+| `METRICAS_LLM` | Archivo JSONL con una línea por petición al LLM; la API lo escribe y Monitoreo lo lee. En Docker va en el volumen `metricas-llm`. `no` lo apaga | `artefactos/metricas/llm_llamadas.jsonl` |
 
 ## Login y roles
 
@@ -72,6 +73,7 @@ Cada usuario ve solo las páginas de sus roles (tabla RBAC del Manual §3.4, en
 | Chat y copiloto (E5) | sí | — | — |
 | Documentos (E6) | sí | — | — |
 | Auditoría (E7) | analista, lider_riesgo y admin (no dueno_datos) | sí | — |
+| Monitoreo del modelo de IA | solo lider_riesgo y admin | — | — |
 
 Un usuario sin ningún rol de la plataforma (por ejemplo, una cuenta de servicio) ve "Sin acceso".
 
@@ -236,6 +238,27 @@ Cada lectura de la API pasa por `policy.check` y queda en la bitácora. Por eso 
 lo que leyó en la sesión y solo vuelve a pedirlo con **Actualizar**, al buscar o después de
 decidir. En modo local no hay token: la página usa una cola y una bitácora de ejemplo, con una
 cadena de hashes real, y lo marca con el chip **Datos de ejemplo · modo local**.
+
+**Monitoreo del modelo de IA.** Para `lider_riesgo` y `admin`. Muestra el uso del LLM en el
+periodo elegido (últimas 24 horas, 7 días, 30 días o todo):
+
+- Indicadores: peticiones, tokens procesados (entrada y salida), tiempo de respuesta p50 y p95 y
+  tasa de error.
+- Peticiones por hora o por día, apiladas por agente, y las series de tiempo de respuesta y de
+  tokens.
+- Desglose por agente (Copiloto, Documentos, Agente de Soporte, tareas en segundo plano) y por
+  modelo, y la lista de peticiones con error.
+
+La fuente es el archivo de `METRICAS_LLM`: `ChatConSemaforo` (`basecards.plataforma.llm`) agrega
+ahí el mismo evento `llm_llamada` que deja en el log, con fecha, agente, prioridad, modelo,
+tokens, duración y error (`basecards.plataforma.metricas_llm`). Si el archivo no se puede
+escribir, la petición sigue y solo queda un aviso en el log. El tiempo de respuesta incluye la
+espera en el semáforo. En modo local, sin peticiones guardadas, la página muestra datos de
+ejemplo con el chip **Datos de ejemplo · modo local**. Es monitoreo local para el MVP; la
+telemetría completa (CloudWatch u OpenTelemetry) es trabajo futuro.
+
+Para verla con login, entra como `lider1` o `admin1`; en modo local, como `local` (tiene `admin`)
+o `local-lider`.
 
 ## Diseño
 

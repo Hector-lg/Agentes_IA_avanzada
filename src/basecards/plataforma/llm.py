@@ -110,6 +110,7 @@ def crear_chat_model(
     rapido: bool = False,
     prioridad: str | None = None,
     semaforo: Semaforo | None = None,
+    razonamiento: bool | None = None,
 ) -> ChatOllama:
     """Crea el modelo de chat con ``num_ctx``, temperatura fijos y semáforo.
 
@@ -122,6 +123,8 @@ def crear_chat_model(
       la llamada usa ``configurable["prioridad"]``, luego el agente, y si
       tampoco hay, entra como ``segundo_plano``.
     - ``semaforo``: el de las pruebas. En runtime se usa Redis o la cola local.
+    - ``razonamiento``: ``False`` apaga el modo de razonamiento de los modelos que lo
+      tienen (``think`` de Ollama). ``None`` deja el comportamiento del servidor.
     """
     settings = settings or obtener_settings()
     _exigir_host_local(settings)
@@ -139,6 +142,8 @@ def crear_chat_model(
         parametros["format"] = formato
     if semilla is not None:
         parametros["seed"] = semilla
+    if razonamiento is not None:
+        parametros["reasoning"] = razonamiento
     chat = ChatConSemaforo(**parametros)
     object.__setattr__(chat, "_prioridad_fija", prioridad)
     object.__setattr__(chat, "_semaforo", semaforo)

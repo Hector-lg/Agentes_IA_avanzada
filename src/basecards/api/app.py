@@ -143,8 +143,14 @@ def _armar_copiloto(aplicacion: FastAPI, settings: Settings, saver: Any) -> None
         cubo = CuboDuckDB.desde_corte(corte)
         modelo = ModeloMPDC(lambda: aplicacion.state.mpdc)
         herramientas = herramientas_copiloto(cubo, modelo)
-        # Todas las llamadas del Copiloto (triage, análisis y reporte) entran como copiloto.
-        llm = crear_chat_model(settings, prioridad="copiloto")
+        # Todas las llamadas del Copiloto (triage, análisis y reporte) entran como copiloto, con
+        # LLM_MODEL_FAST (igual al principal mientras no se cambie en el entorno).
+        llm = crear_chat_model(
+            settings,
+            prioridad="copiloto",
+            rapido=True,
+            razonamiento=None if settings.copiloto_razonamiento else False,
+        )
         grafo = construir_grafo_copiloto(llm, herramientas, saver, settings=settings)
         registrar_grafo("copiloto", grafo)
         aplicacion.state.grafo_copiloto = grafo

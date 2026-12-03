@@ -157,6 +157,9 @@ class Settings(BaseSettings):
 
     # --- Agentes ---
     confianza_min: float = 0.6
+    # Copiloto (chat): usa LLM_MODEL_FAST, que en cada perfil es igual al principal salvo que se
+    # cambie en el entorno. COPILOTO_RAZONAMIENTO=0 apaga el razonamiento del modelo en el chat.
+    copiloto_razonamiento: bool = True
     max_pasos_react: int = 8
     llm_num_ctx: int | None = None
     llm_ctx_alerta: float = 0.8

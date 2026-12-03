@@ -297,3 +297,27 @@ def test_stream_suelta_el_slot(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ChatOllama, "stream", falso)
     assert [chunk.content for chunk in chat.stream("hola")] == ["a"]
     assert semaforo.activos == 0
+
+
+# --- Copiloto: modelo rápido y razonamiento ---------------------------------
+
+
+def test_razonamiento_solo_se_envia_si_se_pide() -> None:
+    assert crear_chat_model(_settings()).reasoning is None  # lo decide el servidor, como antes
+    assert crear_chat_model(_settings(), razonamiento=False).reasoning is False
+
+
+def test_copiloto_razonamiento_por_entorno(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _settings().copiloto_razonamiento is True
+    monkeypatch.setenv("COPILOTO_RAZONAMIENTO", "0")
+    assert _settings().copiloto_razonamiento is False
+
+
+def test_modelo_rapido_igual_al_principal_salvo_que_se_cambie(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for perfil in ("S", "M", "L"):
+        s = _settings(perfil=perfil)
+        assert s.llm_model_fast == s.llm_model_main  # sin variable, el chat no cambia de modelo
+    monkeypatch.setenv("LLM_MODEL_FAST", "qwen3.5:9b")
+    assert crear_chat_model(_settings(perfil="M"), rapido=True).model == "qwen3.5:9b"

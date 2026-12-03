@@ -42,6 +42,8 @@ ACCESO: dict[str, frozenset[str]] = {
     # E7: quien decide aprobaciones (analista, lider_riesgo) y quien audita (auditor, admin),
     # como `aprobaciones_leer` en `policy`. El dueño de datos no entra.
     "auditoria": frozenset({"analista", "lider_riesgo", "auditor", "admin"}),
+    # Monitoreo del modelo de IA (uso, tiempos y errores del LLM): para quien lidera o administra.
+    "monitoreo": frozenset({"lider_riesgo", "admin"}),
 }
 
 

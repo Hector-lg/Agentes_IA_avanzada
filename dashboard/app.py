@@ -32,6 +32,7 @@ MENU = [
     ("E5", "Chat y copiloto", [("copiloto", "Chat y copiloto")]),
     ("E6", "Documentos", [("documentos", "Documentos")]),
     ("E7", "Auditoría", [("auditoria", "Auditoría")]),
+    ("IA", "Monitoreo", [("monitoreo", "Monitoreo del modelo de IA")]),
 ]
 
 

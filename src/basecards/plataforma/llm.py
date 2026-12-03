@@ -15,7 +15,8 @@ Reglas aplicadas:
 - ADR-02: Ollama en MVP, vLLM en producción, mismo código vía ``LLM_PROVIDER``.
 - ADR-11: la ventana de contexto se verifica y se envía en cada petición.
 - RP-01 / Manual §4.11: como máximo ``LLM_MAX_CONCURRENCY`` llamadas a la vez.
-- RNF-08: cada llamada deja tokens y duración en el log. MLflow no es esta etapa.
+- RNF-08: cada llamada deja tokens y duración en el log y en el archivo de
+  ``metricas_llm`` que lee el monitoreo del portal. MLflow no es esta etapa.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ import httpx
 import structlog
 from langchain_ollama import ChatOllama, OllamaEmbeddings
 
+from basecards.plataforma import metricas_llm
 from basecards.plataforma.config import Settings, obtener_settings
 from basecards.plataforma.semaforo import (
     ESPERA_SLOT_S,
@@ -261,6 +263,19 @@ def resolver_prioridad(fija: str | None, config: Any | None) -> str:
     explicita = configurable.get("prioridad")
     if isinstance(explicita, str) and explicita.strip():
         return normalizar_prioridad(explicita)
+    agente = resolver_agente(config)
+    if agente in _AGENTE_A_PRIORIDAD:
+        return _AGENTE_A_PRIORIDAD[agente]
+    return _PRIORIDAD_DEFAULT
+
+
+def resolver_agente(config: Any | None) -> str | None:
+    """Agente que hace la llamada (``configurable["agente"]`` o el del contexto), si viene."""
+    if not isinstance(config, dict):
+        return None
+    configurable = config.get("configurable") or {}
+    if not isinstance(configurable, dict):
+        return None
     agente = configurable.get("agente")
     if not agente:
         ctx = configurable.get("contexto")
@@ -268,9 +283,7 @@ def resolver_prioridad(fija: str | None, config: Any | None) -> str:
             agente = ctx.get("agente")
         elif ctx is not None:
             agente = getattr(ctx, "agente", None)
-    if isinstance(agente, str) and agente in _AGENTE_A_PRIORIDAD:
-        return _AGENTE_A_PRIORIDAD[agente]
-    return _PRIORIDAD_DEFAULT
+    return agente if isinstance(agente, str) and agente else None
 
 
 def _tokens_salida(respuesta: Any) -> int | None:
@@ -290,17 +303,19 @@ def _registrar_llamada(
     respuesta: Any,
     inicio: float,
     error: str | None,
+    agente: str | None = None,
 ) -> None:
-    """RNF-08 en el log. No abre MLflow ni OpenTelemetry."""
-    log.info(
-        "llm_llamada",
-        modelo=modelo,
-        prioridad=prioridad,
-        tokens_entrada=leer_tokens(respuesta),
-        tokens_salida=_tokens_salida(respuesta),
-        duracion_s=round(time.perf_counter() - inicio, 4),
-        error=error,
-    )
+    """RNF-08 en el log y en el archivo de monitoreo local. No abre MLflow ni OpenTelemetry."""
+    datos = {
+        "modelo": modelo,
+        "prioridad": prioridad,
+        "tokens_entrada": leer_tokens(respuesta),
+        "tokens_salida": _tokens_salida(respuesta),
+        "duracion_s": round(time.perf_counter() - inicio, 4),
+        "error": error,
+    }
+    log.info("llm_llamada", **datos)
+    metricas_llm.registrar(agente=agente, **datos)
 
 
 class ChatConSemaforo(ChatOllama):
@@ -360,7 +375,9 @@ class ChatConSemaforo(ChatOllama):
             raise
         finally:
             if adquirido:
-                _registrar_llamada(self.model, prioridad, ultimo, inicio, error)
+                _registrar_llamada(
+                    self.model, prioridad, ultimo, inicio, error, resolver_agente(config)
+                )
 
     async def astream(
         self,
@@ -385,7 +402,9 @@ class ChatConSemaforo(ChatOllama):
             raise
         finally:
             if adquirido:
-                _registrar_llamada(self.model, prioridad, ultimo, inicio, error)
+                _registrar_llamada(
+                    self.model, prioridad, ultimo, inicio, error, resolver_agente(config)
+                )
 
     def batch(
         self,
@@ -424,7 +443,9 @@ class ChatConSemaforo(ChatOllama):
             raise
         finally:
             if adquirido:
-                _registrar_llamada(self.model, prioridad, respuesta, inicio, error)
+                _registrar_llamada(
+                    self.model, prioridad, respuesta, inicio, error, resolver_agente(config)
+                )
 
     async def _con_slot_async(self, config: Any | None, correr: Any) -> Any:
         prioridad = resolver_prioridad(getattr(self, "_prioridad_fija", None), config)
@@ -441,4 +462,6 @@ class ChatConSemaforo(ChatOllama):
             raise
         finally:
             if adquirido:
-                _registrar_llamada(self.model, prioridad, respuesta, inicio, error)
+                _registrar_llamada(
+                    self.model, prioridad, respuesta, inicio, error, resolver_agente(config)
+                )

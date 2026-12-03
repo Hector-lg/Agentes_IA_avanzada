@@ -1,0 +1,261 @@
+/* Login de Base Cards con la identidad visual del portal (basecards.portal.tema). */
+:root {
+  --tinta: #003746;
+  --rojo: #FF1B44;
+  --rojo-hover: #E0002E;
+  --agua: #008294;
+  --texto: #292C33;
+  --suave: #5B6B70;
+  --borde: #B9CDD3;
+}
+
+html, body {
+  margin: 0;
+  min-height: 100%;
+  background: #F2F8F9;
+  color: var(--texto);
+  font-family: 'Banamex Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+/* Franja roja arriba, como el portal */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 4px;
+  background: var(--rojo);
+  z-index: 2;
+}
+
+/* Tarjeta de escritorio: panel azul a la izquierda y el formulario a la derecha */
+.login-pf-page {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  grid-template-rows: auto 1fr;
+  column-gap: 52px;
+  max-width: 1040px;
+  min-height: 560px;
+  margin: 8vh auto 48px;
+  padding: 14px 52px 14px 14px;
+  background: #fff;
+  border-radius: 24px;
+  box-shadow: 0 18px 50px rgba(0, 55, 70, 0.12);
+}
+
+/* Panel azul: logo en blanco, mensaje y el símbolo de marca de agua */
+.login-pf-page::before {
+  content: "Analítica y agentes para el portafolio de tarjetas";
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  box-sizing: border-box;
+  min-height: 560px;
+  padding: 140px 40px 44px;
+  border-radius: 16px;
+  color: #fff;
+  font-family: 'Banamex Display', 'Segoe UI', Roboto, Arial, sans-serif;
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.25;
+  background:
+    url("../img/banamex_logo_blanco.png") no-repeat 40px 44px / auto 36px,
+    linear-gradient(rgba(0, 55, 70, 0.88), rgba(0, 55, 70, 0.88)),
+    url("../img/banamex_simbolo_grande_blanco.png") no-repeat right -90px bottom -90px / 380px auto,
+    linear-gradient(160deg, var(--tinta) 0%, #0B4757 100%);
+}
+
+/* Nombre del portal a la derecha (sin logo: el logo va en el panel) */
+#kc-header {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: end;
+  margin: 120px 0 6px;
+}
+
+#kc-header-wrapper {
+  font-family: 'Banamex Display', 'Segoe UI', Roboto, Arial, sans-serif;
+  font-size: 1.7rem;
+  font-weight: 700;
+  color: var(--tinta);
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+
+.card-pf {
+  grid-column: 2;
+  grid-row: 2;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+}
+
+#kc-page-title {
+  font-size: 0.95rem;
+  font-weight: 400;
+  color: var(--suave);
+  margin: 0 0 28px;
+}
+
+#kc-locale {
+  display: none;
+}
+
+.form-group {
+  margin-bottom: 26px;
+}
+
+label,
+.pf-c-form__label-text {
+  display: block;
+  font-size: 0.95rem;
+  color: var(--texto);
+  margin-bottom: 6px;
+}
+
+input[type="text"],
+input[type="password"],
+input[type="email"] {
+  box-sizing: border-box;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--borde);
+  border-radius: 0;
+  background: transparent;
+  padding: 8px 0;
+  font-size: 1.05rem;
+  color: var(--texto);
+  outline: none;
+}
+
+input[type="text"]:focus,
+input[type="password"]:focus,
+input[type="email"]:focus {
+  border-bottom: 2px solid var(--agua);
+  padding-bottom: 7px;
+}
+
+input[aria-invalid="true"] {
+  border-bottom-color: var(--rojo);
+}
+
+/* El botón de ver contraseña usa íconos de PatternFly, que este tema no carga */
+.pf-c-input-group {
+  display: block;
+}
+
+.pf-c-input-group > button {
+  display: none;
+}
+
+#kc-form-options,
+#kc-form-options label {
+  font-size: 0.9rem;
+  color: var(--suave);
+}
+
+#kc-form-buttons {
+  margin-top: 8px;
+}
+
+#kc-login,
+input[type="submit"],
+.pf-c-button.pf-m-primary,
+.btn-primary {
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--rojo);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#kc-login:hover,
+input[type="submit"]:hover,
+.btn-primary:hover {
+  background: var(--rojo-hover);
+}
+
+#kc-login:focus-visible {
+  outline: 2px solid var(--tinta);
+  outline-offset: 2px;
+}
+
+a {
+  color: var(--agua);
+  text-decoration: none;
+}
+
+/* Mensajes de error o aviso */
+.pf-c-alert,
+.alert-error,
+.alert-warning,
+.alert-info,
+.alert-success {
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 0 0 22px;
+  font-size: 0.92rem;
+}
+
+.alert-error {
+  background: #FFE0E5;
+  color: #B0102F;
+}
+
+.alert-warning {
+  background: #FFE6D3;
+  color: #953A00;
+}
+
+.alert-info,
+.alert-success {
+  background: #DCEFF4;
+  color: #00566A;
+}
+
+#input-error,
+.pf-c-form__helper-text {
+  display: block;
+  color: #B0102F;
+  font-size: 0.85rem;
+  margin-top: 6px;
+}
+
+#kc-info,
+#kc-info-wrapper {
+  font-size: 0.8rem;
+  color: var(--suave);
+  margin-top: 28px;
+}
+
+/* Celular: sin panel, el formulario solo con el logo a color */
+@media (max-width: 760px) {
+  .login-pf-page {
+    display: block;
+    margin: 4vh 16px 32px;
+    padding: 32px 22px 24px;
+    min-height: 0;
+  }
+
+  .login-pf-page::before {
+    display: none;
+  }
+
+  #kc-header {
+    margin: 0 0 6px;
+  }
+
+  #kc-header-wrapper::before {
+    content: "";
+    display: block;
+    width: 198px;
+    height: 40px;
+    margin-bottom: 20px;
+    background: url("../img/banamex_logo.png") no-repeat left center / contain;
+  }
+}

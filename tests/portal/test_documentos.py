@@ -8,6 +8,7 @@ levantar la API.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -324,3 +325,19 @@ def test_la_pagina_no_ofrece_texto_de_prueba_y_usa_el_llm(portal, servicio, monk
     assert not [r for r in at.radio if r.label == "Redacción"]
     at.button(key="FormSubmitter:generar-Generar").click().run()
     assert pedidos and pedidos[0]["redaccion"] == "llm"
+
+
+@pytest.mark.parametrize(
+    ("texto", "esperado"),
+    [
+        ("Reporte_Cosechas_Ganancias", "reporte-cosechas-ganancias"),
+        ("  Riesgo Trimestral 2026 ", "riesgo-trimestral-2026"),
+        ("Pérdida.esperada", "perdida-esperada"),
+        ("__", ""),
+        ("x", ""),
+    ],
+)
+def test_slug_skill(texto: str, esperado: str) -> None:
+    assert pres.slug_skill(texto) == esperado
+    if esperado:
+        assert re.fullmatch(r"[a-z0-9][a-z0-9-]{1,63}", esperado)

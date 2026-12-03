@@ -103,6 +103,77 @@ flowchart LR
     REV --> AUD
 ```
 
+### 1.5 Flujos de datos y contratos
+
+Esta sección describe, a grandes rasgos y luego en detalle, qué datos viajan entre los componentes, cómo se reciben, con qué tecnología y bajo qué contrato. La propuesta de despliegue en AWS que conserva estos mismos contratos está en `docs/ARQUITECTURA_AWS.md`.
+
+#### Diagrama Mermaid — Nivel 1B: flujos de datos y contratos
+
+Es el mismo sistema del nivel 1, completo, con lo que viaja en cada flecha y en qué formato. El nivel 1 se conserva sin cambios porque refleja lo implementado; este diagrama solo agrega el detalle de datos.
+
+```mermaid
+flowchart LR
+    U[Analista, dueño de datos o líder de riesgo] -->|login OIDC por HTTPS| ID[Keycloak: identidad OIDC y JWT]
+    ID -->|JWT RS256| U
+    U -->|HTTPS JSON + Bearer JWT, vía portal Streamlit| API[FastAPI]
+    API -->|trabajo con thread_id| Q[Redis: cola, semáforo y stream de eventos]
+    Q -->|trabajo + turno de LLM| W[Workers de LangGraph]
+
+    D[(CSV del cubo, ~1M filas, 22 columnas)] -->|CSV con encabezados de negocio o dummiN| ING[Ingesta y validación]
+    ING -->|base_cards.parquet + manifest.json| PRO[Pronóstico por cohorte]
+    PRO -->|predicciones.parquet y tabla Postgres| P[(predicciones_cohorte)]
+    PRO -->|evento predicciones_listas| Q
+    P -->|filas con q05, q50, q95 y observado| DES[Detección de desviaciones]
+    DES -->|hallazgos K-01 con evidencia| TIC[Tickets y escalamiento]
+    P -->|consulta DuckDB de solo lectura| COP[Copiloto de análisis]
+    P -->|diccionario de marcadores| GEN[Generación de archivos]
+    COP -->|JSON del memo con evidencia| GEN
+
+    W --> ING
+    W --> DES
+    W --> COP
+    W --> GEN
+    W -->|prompt acotado y num_ctx / respuesta JSON o texto| LLM[Ollama o vLLM local]
+    W -->|checkpoints, aprobaciones, vectores| DB[(PostgreSQL con pgvector)]
+    W -->|borradores, trabajo.json, skills| FS[(Espacios de trabajo, archivos y skills)]
+    W -->|PPTX o DOCX / PDF y miniaturas PNG| SB[SandboxRunner sin red]
+    GEN -->|archivo ensamblado| VER[Verificación de cifras]
+    VER -->|reporte con cero discrepancias| REV[Revisión humana]
+    REV -->|Command resume con decisión| OUT[Salidas verificadas]
+    W -->|eventos con hash encadenado| AUD[(Auditoría y observabilidad)]
+    TIC --> AUD
+    REV --> AUD
+```
+
+**A grandes rasgos.** Hay cuatro tipos de flujo:
+
+1. **Peticiones de usuario:** navegador → Keycloak (login) → portal Streamlit → API FastAPI. Viajan JSON sobre HTTPS con un JWT; la API convierte los claims en `RunContext` y nunca deja que el LLM edite la identidad.
+2. **Datos del cubo:** CSV → Parquet tipado → predicciones. Viajan archivos en disco con manifiesto y hash; DuckDB los lee en solo lectura. El LLM nunca recibe el cubo completo.
+3. **Estado de los agentes:** workers ↔ PostgreSQL y Redis. Viajan checkpoints de LangGraph, aprobaciones, auditoría, vectores, trabajos y eventos.
+4. **Inferencia:** workers → LLM. Viajan prompts acotados por `ensamblar_contexto` (métricas, hallazgos, marcadores, objetivos de sección) y vuelven JSON validable o texto con marcadores.
+
+**En detalle.**
+
+| Flujo | Origen → destino | Datos | Cómo se recibe | Tecnología | Contrato o archivo |
+|---|---|---|---|---|---|
+| Login | navegador → Keycloak → navegador | credenciales; JWT firmado | redirección OIDC al realm `basecards`; el portal obtiene el token con `st.login` | Keycloak 26.8.2, OIDC | `infra/keycloak/realm-basecards.json`; roles `analista`, `dueno_datos`, `lider_riesgo`, `admin`, `auditor` |
+| Validación de identidad | API → Keycloak | claves públicas | `GET` al JWKS (`OIDC_JWKS_URL`); `decodificar_jwt` verifica RS256, emisor y vigencia | PyJWT 2.15.1 | `src/basecards/api/auth.py`; `RunContext` en `src/basecards/plataforma/contexto.py` |
+| Pregunta al copiloto | portal → API | `pregunta` (1 a 2,000 caracteres), `session_id`, `thread_id` | `POST /copiloto/preguntar` responde 202 y el portal consulta la sesión | FastAPI, Pydantic | `Pregunta` en `src/basecards/api/rutas_copiloto.py`; salida con nivel de riesgo, evidencia que cita `llamada_id`, memo y `requiere_revision_humana` |
+| Solicitud de archivo | portal → API | `skill`, `cohorte` (`AAAAMM` o `todas`), `corte`, `mob_min`, `mob_max`, `redaccion` (`llm` o `plantilla`) | `POST /presentaciones` responde 202 con `trabajo_id`; el estado se lee en `GET /presentaciones/{id}` | FastAPI, LangGraph | `SolicitudPresentacion` en `src/basecards/api/rutas_presentaciones.py`; `trabajo.json` en `artefactos/presentaciones/{user_id}/{trabajo_id}/` |
+| Puntuación puntual | portal o cliente → API | cohorte, lista de MOB, valor observado opcional, originación | `POST /score-cohorte` | FastAPI, LightGBM | `SolicitudScore` → `RespuestaScore` (`src/basecards/api/esquemas.py`): modelo y versión, curva `q05/q50/q95` por MOB, desviación, drivers, pronóstico M4 |
+| Decisión humana | portal → API → grafo | `aprobar`, `rechazar` o `solicitar_cambios`, comentario | `POST /presentaciones/{id}/decision` o `POST /aprobaciones/{id}`; el grafo se reanuda con `Command(resume=...)` y el mismo `thread_id` | LangGraph `interrupt()` | tabla `aprobaciones_pendientes` (`infra/postgres/init.sql`); bitácora E6 en JSONL replicada a `auditoria` |
+| Carga del corte | archivo → ingesta | CSV de ~1 M filas y 22 variables | `python -m basecards.ingesta` lee con `cargar_csv` (separador y codificación de `.env`) | pandas, PyArrow | `config/mapeo_columnas.yaml`, `config/reglas/base_cards.yaml` |
+| Parquet tipado | ingesta → disco | Parquet zstd y manifiesto | se escribe una vez por corte; los consumidores verifican el SHA-256 del manifiesto | PyArrow, DuckDB | `data/cortes/{corte}/base_cards.parquet`, `manifest.json` (`corte`, `parquet.sha256`, `filas`, `columnas`, `tipos`, `cohortes`, `vintage`, `mob`, `validacion`), `hallazgos_e1.json` |
+| Predicciones | MPDC → disco, Postgres y Redis | una fila por cohorte × MOB × indicador | Parquet en disco; copia a la tabla `predicciones_cohorte`; evento `predicciones_listas` en el stream `basecards:eventos` | LightGBM, MLflow, psycopg, Redis `XADD` | `config/predicciones.yaml` (`columnas_requeridas`, `enraccts_min: 200`), `data/predicciones/{corte}/predicciones.parquet`, `ranking_estrategias.parquet`, `evento_predicciones_listas.json` |
+| Bundle del modelo | entrenamiento → disco y MLflow | nueve modelos cuantílicos, M4, ficha y alias `champion` | `puntuar` verifica el SHA-256 de cada archivo antes de usarlo | MLflow 3.18.0 | `artefactos/modelos/mpdc/v{N}/`, `MLFLOW_TRACKING_URI` |
+| Métricas de una skill | workers → DuckDB | consulta cerrada | `metricas_calcular` traduce `metrics.yaml` a SQL de DuckDB sin `eval()` y devuelve un diccionario de marcadores | DuckDB 2.0.0 | `skills/aprobadas/<skill>/metrics.yaml`, `schema.json` |
+| Checkpoints | grafo ↔ PostgreSQL | estado del grafo después de cada nodo | `PostgresSaver` con `AGENT_DB_URL`; si no hay base, `InMemorySaver` | `langgraph-checkpoint-postgres` 3.2.0 | esquema `agente` (usuario `bc_agente`); retención de 30 días con `archivar_checkpoints` |
+| Memoria documental | workers ↔ PostgreSQL | fragmentos de texto y embeddings de 1,024 dimensiones | búsqueda híbrida: HNSW coseno + BM25 + RRF (`k=60`) | pgvector 0.8.7 | tabla `documentos_chunks` (`vector(1024)` = `EMBED_DIM`) |
+| Inferencia | workers → LLM | prompt acotado; respuesta | `crear_chat_model` envía modelo, temperatura, semilla, `num_ctx` y, si aplica, el JSON Schema en `format`; la salida se valida en código | LangChain Ollama 1.1.0 (MVP); vLLM con API de OpenAI en producción | `src/basecards/plataforma/llm.py`; el destino debe ser loopback o red privada (RNF-03) |
+| Conversión | workers → SandboxRunner | PPTX o DOCX; PDF y PNG de miniaturas | contenedor efímero `--network none` con el workspace montado | LibreOffice, Poppler | `src/basecards/herramientas/conversion.py`, `infra/sandbox/Dockerfile` |
+| Auditoría | todos → PostgreSQL | evento con actor, herramienta, resúmenes y hashes de entrada y salida | `registrar` encadena el hash del evento anterior; un trigger impide `UPDATE` y `DELETE` | PostgreSQL | tabla `auditoria` (`infra/postgres/init.sql`), `GET /auditoria/verificar`, `GET /auditoria/exportar` (JSONL) |
+| Tickets | soporte → bandeja | ticket por regla y corte con muestra de 20 filas | `BandejaTickets` sobre SQLite local | sqlite3 | `data/tickets/bandeja.sqlite3`, contrato `TicketBackend` (`crear`, `comentar`, `actualizar_campos`, `consultar`, `buscar`) |
+
 ## 2. Arquitectura de modelos de ML y núcleo analítico
 
 ### 2.1 Síntesis
@@ -346,7 +417,7 @@ sequenceDiagram
 
     API->>G: invoke(entrada, config[configurable])
     G->>G: validar skill y comparar línea base
-    Note over G,API: PostgresSaver opcional con AGENT_DB_URL; E6 usa thread_id user_id / trabajo_id / presentaciones
+    Note over G,API: PostgresSaver opcional con AGENT_DB_URL, E6 usa el thread_id user_id:trabajo_id:presentaciones
     alt skill nueva o modificada
         G->>H: interrupt_skill(diff, versión, deck de ejemplo)
         H-->>G: Command(resume=decisión)
@@ -467,6 +538,7 @@ sequenceDiagram
 
 - `docs/PRD_agentes.md`: requisitos, etapas del flujo, reglas de negocio, modelo de pronóstico, agentes, seguridad y alcance.
 - `docs/Manual_Tecnico_Plataforma_BaseCards.md`: decisiones de arquitectura, contratos técnicos, despliegue, skills, sandbox, LangGraph y formatos.
+- `docs/ARQUITECTURA_AWS.md`: despliegue propuesto en AWS con los mismos contratos, justificación de vLLM y estimación de costos.
 
 ## 5. Glosario
 

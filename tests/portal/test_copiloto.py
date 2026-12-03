@@ -238,6 +238,8 @@ def test_revision_humana_muestra_el_aviso_y_el_id(portal, monkeypatch):
     assert "Requiere revisión humana" in aviso
     assert "Ver en Aprobaciones (E7)" in aviso
     assert "ap-77" in aviso
+    enlace = next(e for e in at.get("page_link") if e.proto.label == "Abrir en Auditoría (E7)")
+    assert enlace.proto.query_string == "aprobacion=ap-77"
 
 
 def test_evidencia_vacia_no_pinta_cifras(portal, monkeypatch):

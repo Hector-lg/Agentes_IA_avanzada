@@ -307,6 +307,7 @@ En el MVP se omite el proxy TLS porque todo corre en `localhost` de una sola má
 2. Streamlit redirige a Keycloak (`st.login`, OIDC). En el MVP Keycloak tiene usuarios locales; en producción Keycloak **federa** al directorio del banco (LDAP/AD o SAML/OIDC con Entra ID), o se conecta directo al IdP del banco si Seguridad lo prefiere.
 3. Keycloak emite un JWT con `sub` (id de usuario), `roles` y `area`.
 4. Cada llamada del dashboard a la API lleva ese JWT. La API valida firma (JWKS de Keycloak), expiración y rol. **La identidad del usuario la pone la API en el contexto de ejecución del agente; el LLM nunca la elige ni la ve como parámetro editable.**
+5. **La sesión dura una jornada (8 h).** El access token dura lo mismo que la sesión de Keycloak porque `st.login` no lo renueva; al vencer, el portal regresa a la pantalla de login. En el MVP, Keycloak recarga el realm versionado (roles y usuarios) en cada arranque. En producción, con refresh token y federación al directorio del banco, la duración la fija Seguridad.
 
 **Roles (RBAC):**
 
@@ -880,6 +881,8 @@ class ResultadoComando:
 - En producción se usa un Job de Kubernetes con `RuntimeClass: gvisor` y una `NetworkPolicy` que niega todo.
 - El socket de Docker solo lo ve `sandbox-runner`; ni el worker ni el LLM lo ven.
 
+**Implementación local.** El servicio está en `basecards.herramientas.sandbox_runner` y su imagen en `infra/sandbox-runner/Dockerfile`. En Compose vive en la red interna `sandbox`, que solo comparte con la API, no publica puertos y es el único servicio que monta `/var/run/docker.sock`. La API lo usa con `BASECARDS_SANDBOX=servicio` y `SANDBOX_RUNNER_URL=http://sandbox-runner:8100`: `ClienteSandboxRunner` cumple el mismo contrato `SandboxRunner` y manda `POST /ejecutar` con `{comando, argumentos, timeout_s}`. El servicio vuelve a validar la lista blanca y las rutas, y lanza el contenedor con `DockerSandboxRunner`. Como el motor de Docker resuelve el `--mount`, el servicio averigua con `docker inspect` cómo ve el host la carpeta de artefactos (o la toma de `SANDBOX_FUENTE_HOST`). En local, el sandbox corre con el usuario dueño de esa carpeta para poder escribir el PDF y las miniaturas (`SANDBOX_USER` lo cambia); se mantienen `--cap-drop ALL`, `--read-only` y `--network none`. Con la API en el host, `BASECARDS_SANDBOX=docker` lanza el sandbox directamente.
+
 **Salida y errores.** El worker recibe el código de salida y las salidas truncadas. Un código distinto de 0, un timeout, un binario ausente o un archivo esperado que no aparece se traducen a códigos estables de la familia correspondiente (`E-CON-*` para conversión, `E-MET-*` para métricas, etc.). El catálogo completo está en `docs/Catalogo_Codigos_Error.md`.
 
 #### 4.3.3 Comandos permitidos en el sandbox
@@ -1223,7 +1226,7 @@ skills/
 6. **Template.** Reutiliza la plantilla aprobada de la skill o, si no trae una, `config/branding/template_banamex.pptx`; solo puede cambiar el orden de layouts o duplicar uno existente. No crea branding nuevo.
 7. **Prueba.** En la implementación local, `skillctl validate` y `skillctl test` corren en un subproceso local; el uso del sandbox para estas dos operaciones queda como endurecimiento posterior. Se genera un deck de ejemplo con el paquete actual.
 8. **Aprobación.** El grafo se pausa (`interrupt`). El analista ve el diff y el deck de ejemplo; el `lider_riesgo` aprueba (S-09).
-9. **Versionado.** Al aprobar, el sistema mueve la skill a `aprobadas/`, sube la versión (SemVer: campos nuevos = menor; cambio de fórmula = mayor), escribe `metadata.json`, hace commit y etiqueta `skill/<nombre>@<versión>`. Revertir = volver a la etiqueta anterior (RB-08).
+9. **Versionado.** Al aprobar, el sistema mueve la skill a `aprobadas/`, sube la versión (SemVer: campos nuevos = menor; cambio de fórmula = mayor), escribe `metadata.json`, hace commit y etiqueta `skill/<nombre>@<versión>`. Revertir = volver a la etiqueta anterior (RB-08). En Compose la API no tiene git ni el repositorio (`BASECARDS_SKILLS_GIT=no`): la skill queda aprobada igual, con aprobador, fecha y `hash_contenido`, y el commit con su etiqueta se anota en `skills/aprobadas/.pendientes-git.jsonl`; se crean en el host con `python -m basecards.herramientas.skills etiquetar`. Revertir se hace desde el host.
 
 #### 4.9.4 DSL de `metrics.yaml`
 Las fórmulas **no se ejecutan con `eval`**. Se traducen a SQL de DuckDB desde una gramática cerrada: columnas del `schema.json`, `sum`, `count`, `+ - * /`, constantes y filtros por dimensión.

@@ -21,7 +21,7 @@ import shutil
 import subprocess
 import sys
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -1120,7 +1120,9 @@ def skill_validar(ruta: Path, *, raiz: Path | None = None) -> ResultadoValidacio
     for requerido in ARCHIVOS_OBLIGATORIOS:
         if not (ruta / requerido).is_file():
             acc.error("E-SKL-001", f"falta el archivo obligatorio {requerido}", requerido)
-    if not (ruta / "template.pptx").is_file():
+    # La plantilla solo importa si el archivo principal es una presentación; un reporte Word
+    # no la usa (la derivación de skills la quita a propósito).
+    if not (ruta / "template.pptx").is_file() and skill_formato_principal(ruta) == "pptx":
         acc.advertencia(
             "W-SKL-100",
             "sin template.pptx: se usa config/branding/template_banamex.pptx",
@@ -1905,6 +1907,94 @@ class GitVersionador:
         self._git("checkout", etiqueta, "--", relativa)
 
 
+#: Aprobaciones hechas sin git (API en Compose) que esperan su commit y etiqueta desde el host.
+PENDIENTES_GIT = ".pendientes-git.jsonl"
+
+
+class RegistroVersionador:
+    """Versionador para donde no hay git ni repo (la API en Compose).
+
+    La skill aprobada queda en ``aprobadas/`` con aprobador, fecha y ``hash_contenido`` igual
+    que con git; el commit y la etiqueta se anotan en ``aprobadas/.pendientes-git.jsonl`` y se
+    crean después en el host con ``python -m basecards.herramientas.skills etiquetar``. Así el
+    contenedor nunca escribe en el repositorio.
+    """
+
+    def __init__(self, raiz: Path) -> None:
+        self.raiz = Path(raiz).resolve()
+        self.archivo = self.raiz / "aprobadas" / PENDIENTES_GIT
+
+    def pendientes(self) -> list[dict[str, str]]:
+        if not self.archivo.is_file():
+            return []
+        lineas = self.archivo.read_text(encoding="utf-8").splitlines()
+        return [json.loads(linea) for linea in lineas if linea.strip()]
+
+    def etiqueta_existe(self, etiqueta: str) -> bool:
+        return any(p.get("etiqueta") == etiqueta for p in self.pendientes())
+
+    def confirmar(self, ruta: Path, mensaje: str, etiqueta: str | None) -> str:
+        registro = {
+            "ruta": Path(ruta).resolve().relative_to(self.raiz).as_posix(),
+            "mensaje": mensaje,
+            "etiqueta": etiqueta or "",
+            "fecha": datetime.now(UTC).isoformat(timespec="seconds"),
+        }
+        self.archivo.parent.mkdir(parents=True, exist_ok=True)
+        with self.archivo.open("a", encoding="utf-8") as salida:
+            salida.write(json.dumps(registro, ensure_ascii=False) + "\n")
+        return "pendiente-git"
+
+    def restaurar(self, ruta: Path, etiqueta: str) -> None:
+        raise SkillError(
+            "E-SKL-075", "revertir una skill necesita git: hazlo desde el host con el repositorio"
+        )
+
+
+def versionador_desde_entorno(raiz: Path | None = None) -> Versionador | None:
+    """``RegistroVersionador`` con ``BASECARDS_SKILLS_GIT=no``; si no, None (git del repo)."""
+    if os.environ.get("BASECARDS_SKILLS_GIT", "").strip().lower() in {"no", "0", "false"}:
+        return RegistroVersionador(raiz_skills(raiz))
+    return None
+
+
+def etiquetar_pendientes(
+    raiz: Path | None = None, *, versionador: Versionador | None = None
+) -> list[str]:
+    """Hace en el host el commit y la etiqueta de cada aprobación anotada sin git.
+
+    Devuelve las etiquetas creadas. Las que ya existen se saltan; las que fallan se quedan
+    en el registro para el siguiente intento.
+    """
+    raiz_base = raiz_skills(raiz)
+    registro = RegistroVersionador(raiz_base)
+    pendientes = registro.pendientes()
+    if not pendientes:
+        return []
+    git = versionador or GitVersionador.desde(raiz_base)
+    creadas: list[str] = []
+    restantes: list[dict[str, str]] = []
+    for pendiente in pendientes:
+        etiqueta = pendiente.get("etiqueta") or None
+        try:
+            if etiqueta and git.etiqueta_existe(etiqueta):
+                continue
+            git.confirmar(raiz_base / pendiente["ruta"], pendiente["mensaje"], etiqueta)
+        except SkillError:
+            restantes.append(pendiente)
+            continue
+        if etiqueta:
+            creadas.append(etiqueta)
+    if restantes:
+        registro.archivo.write_text(
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in restantes),
+            encoding="utf-8",
+        )
+    else:
+        registro.archivo.unlink(missing_ok=True)
+    return creadas
+
+
 class PromocionSkill(BaseModel):
     """Resultado de ``skill_promover``."""
 
@@ -2090,6 +2180,11 @@ def main(argv: list[str] | None = None) -> int:
     probar = subcomandos.add_parser("test", help="Corre las pruebas de la skill (tests/)")
     probar.add_argument("ruta", type=Path)
 
+    etiquetar = subcomandos.add_parser(
+        "etiquetar", help="Commit y etiqueta de las skills aprobadas en Docker (sin git)"
+    )
+    etiquetar.add_argument("--raiz", type=Path, default=None)
+
     listar = subcomandos.add_parser("list", help="Lista skills aprobadas")
     listar.add_argument("--raiz", type=Path, default=None)
     listar.add_argument("--json", action="store_true")
@@ -2100,6 +2195,17 @@ def main(argv: list[str] | None = None) -> int:
         resultado = skill_validar(args.ruta)
         print(resultado.resumen())
         return 0 if resultado.valido else 1
+
+    if args.comando == "etiquetar":
+        creadas = etiquetar_pendientes(args.raiz)
+        quedan = RegistroVersionador(raiz_skills(args.raiz)).pendientes()
+        for etiqueta in creadas:
+            print(f"creada {etiqueta}")
+        if quedan:
+            print(f"quedan {len(quedan)} pendientes; revisa que git funcione en este repo")
+        elif not creadas:
+            print("no hay aprobaciones pendientes de etiquetar")
+        return 1 if quedan else 0
 
     if args.comando == "test":
         prueba = skill_probar(args.ruta)

@@ -4,14 +4,21 @@ El empleado entra con `st.login` contra Keycloak (cliente `basecards-portal`, Ma
 identidad sale de los claims del ID token (`sub`, `name`, `roles` y `area`). El access token va
 como Bearer a la API, que lo vuelve a validar (RP-03).
 
+La sesión dura una jornada (8 h): el realm emite el access token por lo mismo que dura la sesión de
+Keycloak, porque `st.login` no lo renueva. Cuando vence, el portal regresa a la pantalla de login
+(`vencida`) en vez de dejar al usuario dentro con un token que la API ya rechaza.
+
 Sin login configurado, el portal solo abre con `PORTAL_SIN_LOGIN=1`: modo local para desarrollo,
-sin token y con el rol `analista`.
+sin token y con dos personas de prueba que se eligen en la barra lateral (`USUARIOS_LOCALES`).
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import os
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -32,6 +39,11 @@ ACCESO: dict[str, frozenset[str]] = {
     "tickets": TABLEROS,
     "documentos": TABLEROS,
     "copiloto": TABLEROS,
+    # E7: quien decide aprobaciones (analista, lider_riesgo) y quien audita (auditor, admin),
+    # como `aprobaciones_leer` en `policy`. El dueño de datos no entra.
+    "auditoria": frozenset({"analista", "lider_riesgo", "auditor", "admin"}),
+    # Monitoreo del modelo de IA (uso, tiempos y errores del LLM): para quien lidera o administra.
+    "monitoreo": frozenset({"lider_riesgo", "admin"}),
 }
 
 
@@ -51,7 +63,20 @@ class Usuario:
         return bool(set(self.roles) & ACCESO.get(pagina, frozenset()))
 
 
-USUARIO_LOCAL = Usuario(id="local", nombre="Modo local", roles=("analista",), area="local")
+# Modo local (demo): dos personas, porque la plataforma separa funciones. Quien pide una skill
+# nueva no puede aprobarla (S-09, E-AUT-004), así que un solo usuario nunca podría hacerlo todo.
+# `local` tiene todos los roles menos `lider_riesgo`: genera, publica y ve el resto de las
+# páginas. `local-lider` es el `lider_riesgo` que aprueba las skills nuevas.
+USUARIO_LOCAL = Usuario(
+    id="local",
+    nombre="Modo local",
+    roles=("analista", "dueno_datos", "admin", "auditor"),
+    area="local",
+)
+USUARIO_LIDER_LOCAL = Usuario(
+    id="local-lider", nombre="Modo local (líder de riesgo)", roles=("lider_riesgo",), area="local"
+)
+USUARIOS_LOCALES: dict[str, Usuario] = {u.id: u for u in (USUARIO_LOCAL, USUARIO_LIDER_LOCAL)}
 
 
 def sin_login() -> bool:
@@ -81,6 +106,33 @@ def usuario_desde_claims(claims: Mapping[str, Any]) -> Usuario | None:
         area=str(claims.get("area") or ""),
         token=str(tokens.get("access") or ""),
     )
+
+
+def vencimiento(token: str) -> float | None:
+    """`exp` del access token (segundos epoch), o None si no se puede leer.
+
+    No valida la firma: solo decide si mandar al usuario a entrar otra vez. La API sigue
+    validando firma, emisor y expiración en cada llamada (RP-03).
+    """
+    partes = token.split(".")
+    if len(partes) != 3:
+        return None
+    carga = partes[1] + "=" * (-len(partes[1]) % 4)
+    try:
+        exp = json.loads(base64.urlsafe_b64decode(carga)).get("exp")
+    except (binascii.Error, ValueError, AttributeError):
+        return None
+    return float(exp) if isinstance(exp, int | float) and not isinstance(exp, bool) else None
+
+
+def vencida(usuario: Usuario, ahora: float | None = None, margen: float = 60.0) -> bool:
+    """True si el token del usuario ya venció o vence en menos de `margen` segundos.
+
+    Sin token (modo local) o sin `exp` legible no se decide aquí: la API lo rechaza con 401 y la
+    página pide entrar otra vez.
+    """
+    exp = vencimiento(usuario.token) if usuario.token else None
+    return exp is not None and exp - (time.time() if ahora is None else ahora) < margen
 
 
 def config_auth(

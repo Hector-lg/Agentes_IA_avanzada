@@ -241,3 +241,6 @@ explicaciones/
 explicaciones/
 AGENTS.md
 opencode.json
+
+# Aprobaciones de skills hechas en Docker, pendientes de commit y etiqueta en el host
+skills/aprobadas/.pendientes-git.jsonl

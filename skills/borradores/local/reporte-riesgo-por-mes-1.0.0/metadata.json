@@ -1,0 +1,15 @@
+{
+  "name": "reporte-riesgo-por-mes",
+  "version": "1.0.0",
+  "autor": "local",
+  "aprobador": "pendiente",
+  "fecha_aprobacion": "2026-12-01",
+  "diccionario": "base_cards@2026-11",
+  "hash_template": null,
+  "hash_contenido": "sha256:d878dfcb84f6d1429523f3f277d51acca39e05ef0b26d7044525323783f941a1",
+  "salidas": [
+    "docx",
+    "pdf"
+  ],
+  "cambios": "Mes a mes, obtener un analisis por cosecha"
+}

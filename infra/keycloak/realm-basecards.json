@@ -2,6 +2,12 @@
   "id": "basecards",
   "realm": "basecards",
   "displayName": "Base Cards",
+  "loginTheme": "basecards",
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "es"
+  ],
+  "defaultLocale": "es",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,
@@ -10,6 +16,9 @@
   "resetPasswordAllowed": false,
   "editUsernameAllowed": false,
   "bruteForceProtected": true,
+  "accessTokenLifespan": 28800,
+  "ssoSessionIdleTimeout": 28800,
+  "ssoSessionMaxLifespan": 28800,
   "roles": {
     "realm": [
       {
@@ -119,11 +128,15 @@
             "userinfo.token.claim": "true"
           }
         }
-      ]
+      ],
+      "attributes": {
+        "post.logout.redirect.uris": "+"
+      }
     }
   ],
   "users": [
     {
+      "id": "765af26b-9df0-56d1-b61a-f373bb51f079",
       "username": "analista1",
       "enabled": true,
       "email": "analista1@localhost",
@@ -148,6 +161,7 @@
       "requiredActions": []
     },
     {
+      "id": "e7164074-f7d0-535e-b3c2-a9dc0bf2ab33",
       "username": "analista2",
       "enabled": true,
       "email": "analista2@localhost",
@@ -172,6 +186,7 @@
       "requiredActions": []
     },
     {
+      "id": "31875f5e-f556-5d3c-8672-66a68c3f15fc",
       "username": "lider1",
       "enabled": true,
       "email": "lider1@localhost",
@@ -196,6 +211,7 @@
       "requiredActions": []
     },
     {
+      "id": "d2c6efe5-5e0f-52e6-8f26-2d30395b7541",
       "username": "auditor1",
       "enabled": true,
       "email": "auditor1@localhost",
@@ -220,6 +236,32 @@
       "requiredActions": []
     },
     {
+      "id": "b924fb63-600b-5cf1-ae8f-ac1605f32f39",
+      "username": "dueno1",
+      "enabled": true,
+      "email": "dueno1@localhost",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEV_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "dueno_datos"
+      ],
+      "attributes": {
+        "area": [
+          "data-science-cards"
+        ]
+      },
+      "firstName": "Dueno",
+      "lastName": "Datos Uno",
+      "requiredActions": []
+    },
+    {
+      "id": "6ac6cd89-49c0-5c96-aa93-ed0e662c4b3b",
       "username": "admin1",
       "enabled": true,
       "email": "admin1@localhost",
@@ -244,6 +286,7 @@
       "requiredActions": []
     },
     {
+      "id": "53bd4135-81ff-540f-8a91-3b73ca89d5e0",
       "username": "svc-agente-soporte",
       "enabled": true,
       "email": "svc-agente-soporte@localhost",
@@ -268,6 +311,7 @@
       "requiredActions": []
     },
     {
+      "id": "06009811-e2a9-5ab6-882a-95252dd1a655",
       "username": "svc-agente-presentaciones",
       "enabled": true,
       "email": "svc-agente-presentaciones@localhost",
@@ -292,6 +336,7 @@
       "requiredActions": []
     },
     {
+      "id": "3b79ce09-2a20-56ea-91c1-3430497dd18f",
       "username": "svc-agente-copiloto",
       "enabled": true,
       "email": "svc-agente-copiloto@localhost",
@@ -316,6 +361,7 @@
       "requiredActions": []
     },
     {
+      "id": "b711eeb3-8677-5850-8c65-0fd546475049",
       "username": "svc-agente-tarea",
       "enabled": true,
       "email": "svc-agente-tarea@localhost",

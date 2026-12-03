@@ -107,6 +107,10 @@ if "analista" in usuario.roles:
             )
             motivo = st.text_area("Para qué la necesitas", max_chars=1000)
             if st.form_submit_button("Pedir aprobación", icon=":material/add_task:"):
+                nombre = pres.slug_skill(nueva)
+                if not nombre:
+                    st.error("Escribe un nombre para la skill, por ejemplo reporte-riesgo.")
+                    st.stop()
                 defecto_base = DEFAULTS.get(
                     base or "", {"cohorte": "todas", "mob_min": 0, "mob_max": 12}
                 )
@@ -114,7 +118,7 @@ if "analista" in usuario.roles:
                     backend.solicitar_skill,
                     {
                         "base": base,
-                        "nombre": nueva.strip().lower().replace(" ", "-"),
+                        "nombre": nombre,
                         "motivo": motivo.strip(),
                         "formato": formato,
                         "corte": cortes[0],

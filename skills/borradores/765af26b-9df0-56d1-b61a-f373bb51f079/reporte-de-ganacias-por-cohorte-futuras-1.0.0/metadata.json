@@ -1,0 +1,15 @@
+{
+  "name": "reporte-de-ganacias-por-cohorte-futuras",
+  "version": "1.0.0",
+  "autor": "765af26b-9df0-56d1-b61a-f373bb51f079",
+  "aprobador": "pendiente",
+  "fecha_aprobacion": "2026-12-02",
+  "diccionario": "base_cards@2026-11",
+  "hash_template": null,
+  "hash_contenido": "sha256:b623bff4cf935dce65185880ba37444cf7622021ce629d3f448cdab34b68ef13",
+  "salidas": [
+    "docx",
+    "pdf"
+  ],
+  "cambios": "Quiero saber si por cohorte cuales seran las que mas me generaran ganancias y cuales me generaran menos"
+}

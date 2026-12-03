@@ -180,6 +180,13 @@ else:
                     f"Requiere revisión humana. Ver en Aprobaciones (E7). {ident}".rstrip(),
                     icon=":material/warning:",
                 )
+                if ident and usuario.puede("auditoria"):
+                    st.page_link(
+                        "paginas/auditoria.py",
+                        label="Abrir en Auditoría (E7)",
+                        icon=":material/gavel:",
+                        query_params={"aprobacion": ident},
+                    )
             filas = vista_salida(salida)
             if not filas["hay_evidencia"]:
                 st.info("Sin evidencia.", icon=":material/info:")

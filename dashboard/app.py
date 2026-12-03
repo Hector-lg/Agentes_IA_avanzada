@@ -31,7 +31,8 @@ MENU = [
     ("E4", "Tickets", [("tickets", "Tickets")]),
     ("E5", "Chat y copiloto", [("copiloto", "Chat y copiloto")]),
     ("E6", "Documentos", [("documentos", "Documentos")]),
-    ("E7", "Auditoría", []),
+    ("E7", "Auditoría", [("auditoria", "Auditoría")]),
+    ("IA", "Monitoreo", [("monitoreo", "Monitoreo del modelo de IA")]),
 ]
 
 
@@ -43,23 +44,45 @@ def login_configurado() -> bool:
 
 
 def entrar() -> None:
-    st.title("Base Cards")
-    st.write(
-        "Portal de analítica y agentes sobre el cubo Base Cards. "
-        "Entra con tu usuario de la plataforma."
-    )
-    if st.button("Entrar", type="primary", icon=":material/login:"):
-        st.login()
+    with tema.entrada(
+        "Entra a Base Cards",
+        "Portal de analítica y agentes sobre el cubo Base Cards. Entra con tu usuario de la "
+        "plataforma.",
+    ):
+        if st.button(
+            "Entrar",
+            type="primary",
+            icon=":material/login:",
+            key="bc-entrada-boton",
+            width="stretch",
+        ):
+            st.login()
 
 
 def configurar_login() -> None:
-    st.title("Base Cards")
-    st.error(
-        "El login no está configurado. Arranca el portal con `python -m basecards.portal`, que "
-        "toma `OIDC_CLIENT_SECRET` y `STREAMLIT_COOKIE_SECRET` del `.env`. Para probarlo solo en "
-        "tu máquina, sin Keycloak, usa `PORTAL_SIN_LOGIN=1`.",
-        icon=":material/lock:",
-    )
+    with tema.entrada("Base Cards", "El portal todavía no puede pedir tu usuario."):
+        st.error(
+            "El login no está configurado. Arranca el portal con `python -m basecards.portal`, "
+            "que toma `OIDC_CLIENT_SECRET` y `STREAMLIT_COOKIE_SECRET` del `.env`. Para probarlo "
+            "solo en tu máquina, sin Keycloak, usa `PORTAL_SIN_LOGIN=1`.",
+            icon=":material/lock:",
+        )
+
+
+def sesion_vencida() -> None:
+    with tema.entrada(
+        "Tu sesión terminó",
+        "La sesión dura una jornada de trabajo. Entra otra vez con tu usuario; los documentos y "
+        "trabajos que dejaste siguen en el servidor.",
+    ):
+        if st.button(
+            "Entrar de nuevo",
+            type="primary",
+            icon=":material/login:",
+            key="bc-entrada-boton",
+            width="stretch",
+        ):
+            st.logout()
 
 
 def sin_acceso() -> None:
@@ -103,6 +126,12 @@ def barra_lateral(usuario: sesion.Usuario, paginas: dict, actual: st.Page) -> No
             st.markdown(f"**{usuario.nombre}**")
             st.caption(" · ".join(filter(None, [", ".join(usuario.roles), usuario.area])))
             if sesion.sin_login():
+                st.selectbox(
+                    "Ver como",
+                    list(sesion.USUARIOS_LOCALES),
+                    format_func=lambda clave: sesion.USUARIOS_LOCALES[clave].nombre,
+                    key="usuario_local",
+                )
                 st.warning(
                     "Modo local sin login: no lo uses en el servidor.", icon=":material/warning:"
                 )
@@ -116,15 +145,18 @@ st.set_page_config(
 
 configurado = login_configurado()
 if sesion.sin_login():
-    usuario = sesion.USUARIO_LOCAL
+    usuario = sesion.USUARIOS_LOCALES.get(
+        st.session_state.get("usuario_local"), sesion.USUARIO_LOCAL
+    )
 elif configurado:
     usuario = sesion.usuario_desde_claims(st.user.to_dict())
 else:
     usuario = None
 
 tema.aplicar()
-if usuario is None:
-    st.logo(RECURSOS / "banamex_logo.png", size="large")  # sin barra lateral: fondo claro
+if usuario is not None and sesion.vencida(usuario):
+    st.navigation([st.Page(sesion_vencida, title="Entrar", icon=":material/login:")]).run()
+elif usuario is None:  # la pantalla de entrada lleva su propio logo
     pagina = entrar if configurado else configurar_login
     st.navigation([st.Page(pagina, title="Entrar", icon=":material/login:")]).run()
 else:

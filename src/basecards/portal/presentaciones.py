@@ -9,6 +9,8 @@ Las dos variantes devuelven los mismos diccionarios (`basecards.api.rutas_presen
 from __future__ import annotations
 
 import os
+import re
+import unicodedata
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -196,6 +198,18 @@ def nombre_skill(skill: dict[str, Any]) -> str:
     return f"{base} · reporte Word" if salidas[:1] == ["docx"] else base
 
 
+def slug_skill(texto: str) -> str:
+    """Nombre de una skill nueva tal como lo acepta la API (``^[a-z0-9][a-z0-9-]{1,63}$``).
+
+    Minúsculas, sin acentos, y cualquier otro carácter (espacio, guion bajo, punto) se vuelve
+    guion: ``Reporte_Cosechas Ganancias`` queda ``reporte-cosechas-ganancias``. Si no queda un
+    nombre válido devuelve cadena vacía.
+    """
+    sin_acentos = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^a-z0-9]+", "-", sin_acentos.lower()).strip("-")[:64].rstrip("-")
+    return slug if len(slug) >= 2 else ""
+
+
 def extension(archivo: str | None) -> str:
     """``.pptx`` o ``.docx`` del archivo del trabajo (``.pptx`` si no se sabe)."""
     sufijo = Path(archivo or "").suffix.lower()
@@ -247,4 +261,5 @@ __all__ = [
     "puede_decidir",
     "redaccion_activa",
     "servicio_local",
+    "slug_skill",
 ]

@@ -11,7 +11,7 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from basecards.modelo.config import ROOT
-from basecards.portal import cliente, estado
+from basecards.portal import auditoria, cliente, estado
 from tests.portal.conftest import CORTE, publicar_e1, publicar_e2
 
 APP = str(ROOT / "dashboard" / "app.py")
@@ -41,6 +41,7 @@ def portal(entorno, monkeypatch):
     publicar_e2(entorno)
     monkeypatch.delenv("PORTAL_SIN_LOGIN", raising=False)
     monkeypatch.setattr(estado, "salud_servicios", lambda: API_ARRIBA)
+    monkeypatch.setattr(auditoria.BackendAPI, "aprobaciones", lambda self, estado: [])
     tokens: list[str] = []
     monkeypatch.setattr(
         cliente, "verificar_token", lambda token, url: tokens.append(token) or ("aceptado", "ok")
@@ -72,6 +73,7 @@ NAV_TABLEROS = [
     "`E4` Tickets",
     "`E5` Chat y copiloto",
     "`E6` Documentos",
+    "`E7` Auditoría",
 ]
 GRUPO_E2 = "<code>E2</code><b>Modelo MPDC</b></div>"
 
@@ -82,6 +84,9 @@ def test_sin_entrar_solo_ofrece_el_login(portal):
     assert not at.exception
     assert [b.label for b in at.button] == ["Entrar"]
     assert not at.subheader
+    # Pantalla de entrada con el diseño de la App Banamex: logo, nombre y símbolo de fondo.
+    entrada = "".join(h.proto.body for h in at.get("html"))
+    assert 'class="bc-entrada"' in entrada and "--bc-simbolo" in entrada
 
 
 def test_sin_login_configurado_explica_como_arrancarlo(portal):
@@ -121,9 +126,7 @@ def test_menu_por_etapa_con_grupo_y_paginas_que_faltan(portal):
     sidebar = " ".join(h.proto.body for h in at.sidebar.get("html"))
     assert "<b>Agentes</b>" in sidebar
     assert f'<div class="bc-grupo">{GRUPO_E2}' in sidebar  # cerrado: estamos en el inicio
-    assert "<code>E7</code>Auditoría<small>pronto</small>" in sidebar
-    assert "<code>E5</code>Chat y copiloto<small>pronto</small>" not in sidebar
-    assert "<code>E4</code>Tickets<small>pronto</small>" not in sidebar
+    assert "<small>pronto</small>" not in sidebar  # ya existen todas las etapas, E0 a E7
     at.switch_page("paginas/mpdc_vintage.py").run()
     sidebar = " ".join(h.proto.body for h in at.sidebar.get("html"))
     assert f'<div class="bc-grupo bc-abierta">{GRUPO_E2}' in sidebar
@@ -200,7 +203,7 @@ def test_auditor_no_ve_los_tableros(portal):
     at = portal.run()
     assert not at.exception
     assert at.title[0].value == f"Corte {CORTE} · Base Cards"
-    assert _enlaces(at) == ["Ver hallazgos E1", "`E0` Inicio", "`E1` Ingesta"]
+    assert _enlaces(at) == ["Ver hallazgos E1", "`E0` Inicio", "`E1` Ingesta", "`E7` Auditoría"]
     with pytest.raises(ValueError, match="Could not find a navigation page"):
         at.switch_page("paginas/mpdc_vintage.py")  # la página ni siquiera existe para su rol
 
@@ -221,3 +224,16 @@ def test_modo_local_sin_login(portal, monkeypatch):
     assert "Modo local sin login" in at.sidebar.warning[0].value
     assert not at.sidebar.button
     assert portal.tokens == []
+
+
+def test_modo_local_deja_elegir_entre_analista_y_lider(portal, monkeypatch):
+    monkeypatch.setenv("PORTAL_SIN_LOGIN", "1")
+    del portal.secrets["auth"]
+    at = portal.run()
+    assert at.sidebar.selectbox[0].value == "local"
+    assert "lider_riesgo" not in at.session_state["usuario"].roles
+
+    at.sidebar.selectbox[0].select("local-lider").run()
+    assert not at.exception
+    assert at.session_state["usuario"].id == "local-lider"
+    assert at.session_state["usuario"].roles == ("lider_riesgo",)

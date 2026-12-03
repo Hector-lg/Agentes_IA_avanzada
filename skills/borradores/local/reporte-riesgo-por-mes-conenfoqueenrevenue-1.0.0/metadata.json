@@ -1,0 +1,15 @@
+{
+  "name": "reporte-riesgo-por-mes-conenfoqueenrevenue",
+  "version": "1.0.0",
+  "autor": "local",
+  "aprobador": "pendiente",
+  "fecha_aprobacion": "2026-12-01",
+  "diccionario": "base_cards@2026-11",
+  "hash_template": null,
+  "hash_contenido": "sha256:46c52acb5361abbefd9dd7ef1c66e07e47c2f6c0c18375fe8649a5a99a2d304d",
+  "salidas": [
+    "docx",
+    "pdf"
+  ],
+  "cambios": "Mes a mes, obtener un analisis por cosecha"
+}

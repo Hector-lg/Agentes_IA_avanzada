@@ -20,6 +20,9 @@ volumes:
   ollama-models: {}
   # Bandeja de tickets de E4 (SQLite). Va aparte porque el portal monta data/ en solo lectura.
   tickets: {}
+  # Una línea por petición al LLM (basecards.plataforma.metricas_llm). La API escribe y el portal
+  # la lee en Monitoreo; artefactos/ se monta de solo lectura en los dos.
+  metricas-llm: {}
 
 services:
   postgres:
@@ -149,6 +152,7 @@ services:
       # Sin git ni repo en el contenedor: la aprobacion de una skill se anota y el commit con su
       # etiqueta se hace en el host con `python -m basecards.herramientas.skills etiquetar`.
       BASECARDS_SKILLS_GIT: "no"
+      METRICAS_LLM: /app/estado/metricas/llm_llamadas.jsonl
     ports: ["${BIND_ADDR:-127.0.0.1}:8000:8000"]
     networks: [frontend, backend, sandbox]
     depends_on:
@@ -171,6 +175,7 @@ services:
       - ./skills:/app/skills
       # E6 (Integrante 3): borradores, miniaturas y archivos publicados por usuario
       - ./artefactos/presentaciones:/app/artefactos/presentaciones
+      - metricas-llm:/app/estado/metricas
 
   # E2 (Integrante 1, issue #12): scoring del corte con transporte a Postgres (predicciones_cohorte
   # y la vista ranking_estrategias) y el evento predicciones_listas en Redis, y luego K-01 de E3.
@@ -235,6 +240,7 @@ services:
       PORTAL_API_URL: http://api:8000
       OIDC_METADATA_URL: http://keycloak:8080/realms/basecards/.well-known/openid-configuration
       BANDEJA_TICKETS: /app/estado/tickets/bandeja.sqlite3
+      METRICAS_LLM: /app/estado/metricas/llm_llamadas.jsonl
     command:
       - python
       - -m
@@ -252,6 +258,7 @@ services:
       - ./data:/app/data:ro
       - ./artefactos:/app/artefactos:ro
       - tickets:/app/estado/tickets
+      - metricas-llm:/app/estado/metricas:ro
     depends_on:
       api:
         condition: service_started

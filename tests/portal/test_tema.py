@@ -50,6 +50,14 @@ def test_el_texto_de_los_datos_se_escapa():
         tema.marca(peligroso, peligroso),
         tema.pronto("E9", peligroso),
         tema.grupo("E9", peligroso),
+        tema.lozenge(peligroso, "rosa"),
+        tema.incidencia(
+            peligroso,
+            peligroso,
+            [(peligroso, "rosa")],
+            [(peligroso, peligroso)],
+            [(peligroso, peligroso)],
+        ),
     ):
         assert peligroso not in pieza
         assert "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;" in pieza

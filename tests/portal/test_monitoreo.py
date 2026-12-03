@@ -68,8 +68,8 @@ def test_nombre_del_agente_o_de_su_prioridad():
     assert [monitoreo.nombre_agente(f) for f in FILAS] == [
         "Copiloto",
         "Copiloto",
-        "Documentos",
-        "Agente de Soporte",
+        "Presentaciones y documentos",
+        "Soporte (tickets)",
     ]
     assert monitoreo.nombre_agente({"prioridad": "segundo_plano"}) == "Tareas en segundo plano"
 
@@ -83,7 +83,11 @@ def test_desglose_por_agente_y_por_modelo():
     df = monitoreo.tabla(FILAS)
     agentes = monitoreo.desglose(df, "agente")
     assert agentes["Agente"].iloc[0] == "Copiloto"  # de más a menos peticiones
-    assert set(agentes["Agente"]) == {"Copiloto", "Documentos", "Agente de Soporte"}
+    assert set(agentes["Agente"]) == {
+        "Copiloto",
+        "Presentaciones y documentos",
+        "Soporte (tickets)",
+    }
     copiloto = agentes.set_index("Agente").loc["Copiloto"]
     assert copiloto["Llamadas"] == 2
     assert copiloto["Tiempo típico (s)"] == pytest.approx(3.0)
@@ -175,7 +179,11 @@ def test_lider_ve_el_monitoreo_con_las_llamadas_guardadas(portal):  # noqa: F811
     assert '<div class="bc-valor">25.0%</div>' in html
     assert "Datos de ejemplo" not in html
     agentes = at.dataframe[0].value
-    assert set(agentes["Agente"]) == {"Copiloto", "Documentos", "Agente de Soporte"}
+    assert set(agentes["Agente"]) == {
+        "Copiloto",
+        "Presentaciones y documentos",
+        "Soporte (tickets)",
+    }
 
 
 def test_sin_llamadas_lo_dice(portal):  # noqa: F811

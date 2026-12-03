@@ -157,3 +157,29 @@ def test_error_y_stream_tambien_se_guardan(monkeypatch):
         ("presentacion", "TimeoutError"),
         ("presentacion", None),
     ]
+
+
+def test_prioridad_fija_anota_su_agente(monkeypatch):
+    """Sin agente en el config, la llamada se anota con el agente de su prioridad."""
+
+    def responder(self, *args, **kwargs):
+        return AIMessage(content="ok")
+
+    monkeypatch.setattr(ChatOllama, "invoke", responder)
+    for prioridad in ("presentacion", "copiloto", "ticket", "segundo_plano"):
+        crear_chat_model(_settings(), semaforo=semaforo_en_memoria(1), prioridad=prioridad).invoke(
+            "hola"
+        )
+    assert [(f["prioridad"], f["agente"]) for f in metricas_llm.leer()] == [
+        ("presentacion", "presentaciones"),
+        ("copiloto", "copiloto"),
+        ("ticket", "soporte"),
+        ("segundo_plano", None),
+    ]
+
+
+def test_presentaciones_piden_el_llm_como_presentacion():
+    from basecards.presentaciones.servicio import _fabrica_llm
+
+    chat = _fabrica_llm("llm")(32768)
+    assert chat._prioridad_fija == "presentacion"

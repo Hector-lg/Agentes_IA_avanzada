@@ -245,9 +245,10 @@ periodo elegido (últimas 24 horas, 7 días, 30 días o todo):
 
 - Indicadores: peticiones, tokens procesados (entrada y salida), tiempo de respuesta p50 y p95 y
   tasa de error.
-- Peticiones por hora o por día, apiladas por agente, y las series de tiempo de respuesta y de
+- Peticiones por hora o por día, con una barra por agente, y las series de tiempo de respuesta y de
   tokens.
-- Desglose por agente (Copiloto, Documentos, Agente de Soporte, tareas en segundo plano) y por
+- Desglose por agente (Copiloto, Presentaciones y documentos, Soporte (tickets) y tareas en segundo
+  plano) y por
   modelo, y la lista de peticiones con error.
 
 La fuente es el archivo de `METRICAS_LLM`: `ChatConSemaforo` (`basecards.plataforma.llm`) agrega

@@ -56,6 +56,13 @@ _AGENTE_A_PRIORIDAD = {
     "copiloto": "copiloto",
     "tarea": "segundo_plano",
 }
+#: Para el registro: una llamada con prioridad fija y sin agente en el config se anota con el
+#: agente de su prioridad. ``segundo_plano`` y ``critico`` no tienen un agente propio.
+_PRIORIDAD_A_AGENTE = {
+    "ticket": "soporte",
+    "presentacion": "presentaciones",
+    "copiloto": "copiloto",
+}
 
 
 class LLMError(RuntimeError):
@@ -315,7 +322,7 @@ def _registrar_llamada(
         "error": error,
     }
     log.info("llm_llamada", **datos)
-    metricas_llm.registrar(agente=agente, **datos)
+    metricas_llm.registrar(agente=agente or _PRIORIDAD_A_AGENTE.get(prioridad), **datos)
 
 
 class ChatConSemaforo(ChatOllama):

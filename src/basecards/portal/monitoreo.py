@@ -28,14 +28,14 @@ PERIODOS: dict[str, int | None] = {
 }
 NOMBRE_AGENTE = {
     "copiloto": "Copiloto",
-    "soporte": "Agente de Soporte",
-    "presentaciones": "Documentos",
+    "soporte": "Soporte (tickets)",
+    "presentaciones": "Presentaciones y documentos",
     "tarea": "Tareas en segundo plano",
 }
 NOMBRE_PRIORIDAD = {
     "copiloto": "Copiloto",
-    "ticket": "Agente de Soporte",
-    "presentacion": "Documentos",
+    "ticket": "Soporte (tickets)",
+    "presentacion": "Presentaciones y documentos",
     "segundo_plano": "Tareas en segundo plano",
     "critico": "Tareas críticas",
 }
